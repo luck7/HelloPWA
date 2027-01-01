@@ -49,7 +49,7 @@ export function getStoredCurrentWordbookId(): string | null {
 
 const MASTERY_LABEL: Record<Mastery, string> = {
   new: "未学习",
-  mastered: "已熟记",
+  mastered: "熟记",
   unknown: "陌生",
 };
 
@@ -438,7 +438,7 @@ export async function initWordbooksPanel(): Promise<void> {
     }
     currentBookName.textContent = current.wordbook.name;
     const desc = current.wordbook.description ? ` · ${current.wordbook.description}` : "";
-    currentBookMeta.textContent = `共 ${current.entryCount} 个词条 · 未熟记 ${current.unmasteredCount} · 已熟记 ${current.entryCount - current.unmasteredCount}${desc}`;
+    currentBookMeta.textContent = `共 ${current.entryCount} 个词条 · 未熟记 ${current.unmasteredCount} · 熟记 ${current.entryCount - current.unmasteredCount}${desc}`;
     renderEnrichBar();
     renderEntries();
   }

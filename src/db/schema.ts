@@ -12,7 +12,7 @@ export const STORE_NAMES = ["wordbooks", "entries", "importJobs", "dictCache"] a
 
 export type StoreName = (typeof STORE_NAMES)[number];
 
-/** 熟记程度：new = 尚未标记，mastered = 已熟记，unknown = 陌生（待加强）。 */
+/** 熟记程度：new = 尚未标记，mastered = 熟记，unknown = 陌生（待加强）。 */
 export type Mastery = "new" | "mastered" | "unknown";
 
 export interface Wordbook {
