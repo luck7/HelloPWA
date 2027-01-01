@@ -1,9 +1,9 @@
 {
-  "name": "hello-pwa",
+  "name": "easy-learning-vocabulary",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A lightweight Progressive Web App starter built with Vite and TypeScript.",
+  "description": "轻松学习系列之单词 — 单词本管理与背单词 PWA（Vite + TypeScript）。",
   "engines": {
     "node": ">=22.13.0"
   },
@@ -27,6 +27,7 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.20.8",
     "eslint": "^10.17.0",
+    "fake-indexeddb": "^6.2.9",
     "globals": "^17.15.1",
     "prettier": "^3.10.3",
     "typescript": "~5.9.3",

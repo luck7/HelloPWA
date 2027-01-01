@@ -3,35 +3,49 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="HelloPWA - 一个可离线使用的渐进式 Web 应用起始项目" />
-    <meta name="theme-color" content="#4f46e5" />
+    <meta
+      name="description"
+      content="轻松学习系列之单词 — 单词本管理与背单词，支持导入文本单词并离线学习"
+    />
+    <meta name="theme-color" content="#0f766e" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="HelloPWA" />
-    <title>HelloPWA · 渐进式 Web 应用</title>
+    <meta name="apple-mobile-web-app-title" content="轻松单词" />
+    <title>轻松学习系列之单词</title>
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <a class="brand" href="/" aria-label="HelloPWA 首页">
+        <a class="brand" href="#wordbooks" aria-label="轻松学习系列之单词 首页">
           <img src="/icons/icon-192.png" alt="" width="40" height="40" />
-          <span>HelloPWA</span>
+          <span>轻松学习系列之单词</span>
         </a>
         <span id="connection-status" class="status-badge" data-status="online" role="status"
           >在线</span
         >
       </header>
 
+      <nav class="main-nav" aria-label="主导航">
+        <a class="nav-tab" data-tab="wordbooks" href="#wordbooks">单词本</a>
+        <a class="nav-tab" data-tab="study" href="#study">背单词</a>
+        <a class="nav-tab" data-tab="settings" href="#settings">设置</a>
+      </nav>
+
       <main>
-        <section class="hero" aria-labelledby="hero-title">
-          <p class="eyebrow">PROGRESSIVE WEB APP</p>
-          <h1 id="hero-title">让应用，<span>离线也能抵达。</span></h1>
-          <p class="lead">
-            一个基于 Vite 和 TypeScript 的 PWA 起始项目，已准备好应用清单、离线缓存与安装体验。
-          </p>
+        <section id="panel-wordbooks" class="panel" data-panel="wordbooks">
+          <div class="page-head">
+            <p class="eyebrow">WORD BOOKS</p>
+            <h1>我的单词本</h1>
+            <p class="lead">
+              管理你的单词本：新建单词本、导入文本单词、导出备份。数据保存在本机浏览器中，可离线使用。
+            </p>
+          </div>
+
+          <p id="wordbook-count" class="db-status" role="status">正在初始化本地数据库…</p>
+
           <div class="actions">
             <button id="install-button" class="button button-primary" type="button" hidden>
               安装应用
@@ -39,42 +53,59 @@
             <button id="update-button" class="button button-secondary" type="button" hidden>
               更新应用
             </button>
-            <a class="button button-secondary" href="#features">了解特性</a>
+          </div>
+
+          <div class="empty-state">
+            <span class="feature-icon" aria-hidden="true">Aa</span>
+            <h2>暂无单词本</h2>
+            <p>单词本的创建与管理功能将在下一阶段（M1）推出；文本导入功能将在 M2 提供。</p>
           </div>
         </section>
 
-        <section id="features" class="feature-grid" aria-label="项目特性">
-          <article class="feature-card">
-            <span class="feature-icon" aria-hidden="true">✓</span>
-            <h2>可离线使用</h2>
-            <p>首次访问后缓存应用资源，弱网或离线时继续打开。</p>
-          </article>
-          <article class="feature-card">
-            <span class="feature-icon" aria-hidden="true">↗</span>
-            <h2>像原生应用一样安装</h2>
-            <p>支持桌面和移动设备安装，无需应用商店。</p>
-          </article>
-          <article class="feature-card">
+        <section id="panel-study" class="panel" data-panel="study" hidden>
+          <div class="page-head">
+            <p class="eyebrow">STUDY</p>
+            <h1>背单词</h1>
+            <p class="lead">
+              选择一本单词本开始背诵，按「熟记 / 陌生」标记掌握程度，并收藏重点单词。
+            </p>
+          </div>
+
+          <div class="empty-state">
+            <span class="feature-icon" aria-hidden="true">背</span>
+            <h2>尚未开始</h2>
+            <p>背诵模式将在单词本与导入功能完成后推出（M4）。</p>
+          </div>
+        </section>
+
+        <section id="panel-settings" class="panel" data-panel="settings" hidden>
+          <div class="page-head">
+            <p class="eyebrow">SETTINGS</p>
+            <h1>设置</h1>
+            <p class="lead">查看本地存储状态与应用信息。</p>
+          </div>
+
+          <dl class="settings-list">
+            <div>
+              <dt>本地数据库</dt>
+              <dd id="settings-db-info">初始化中…</dd>
+            </div>
+            <div>
+              <dt>应用</dt>
+              <dd>轻松学习系列之单词（可安装、离线可用）</dd>
+            </div>
+          </dl>
+
+          <div class="empty-state">
             <span class="feature-icon" aria-hidden="true">◇</span>
-            <h2>随时可以扩展</h2>
-            <p>清晰的入口、配置和文档，方便后续接入自己的功能。</p>
-          </article>
-        </section>
-
-        <section class="next-steps" aria-labelledby="next-steps-title">
-          <div>
-            <p class="eyebrow">GET STARTED</p>
-            <h2 id="next-steps-title">从这里开始</h2>
+            <h2>更多设置即将推出</h2>
+            <p>主题、备份恢复等设置将在后续阶段（M5/M6）提供。</p>
           </div>
-          <p>
-            先运行 <code>npm install</code>，再执行 <code>npm run dev</code>。 查看项目 README
-            了解完整的开发与部署说明。
-          </p>
         </section>
       </main>
 
       <footer>
-        <span>HelloPWA · Learning PWA</span>
+        <span>轻松学习系列之单词 · Easy Learning Vocabulary</span>
         <span>Built with Vite + TypeScript</span>
       </footer>
     </div>

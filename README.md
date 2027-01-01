@@ -75,11 +75,11 @@ npm run dev
 复制 `.env.example` 为 `.env.local`，可以修改生成 Manifest 时使用的值：
 
 ```dotenv
-VITE_APP_NAME=HelloPWA
-VITE_APP_SHORT_NAME=HelloPWA
-VITE_APP_DESCRIPTION=一个可离线使用的渐进式 Web 应用
-VITE_APP_THEME_COLOR=#4f46e5
-VITE_APP_BACKGROUND_COLOR=#f8fafc
+VITE_APP_NAME=轻松学习系列之单词
+VITE_APP_SHORT_NAME=轻松单词
+VITE_APP_DESCRIPTION=单词本管理与背单词，支持导入文本单词并离线学习
+VITE_APP_THEME_COLOR=#0f766e
+VITE_APP_BACKGROUND_COLOR=#f0fdfa
 ```
 
 修改后重新执行 `npm run build`。真实项目如需修改 `start_url`、`scope` 或部署子路径，请同时检查 `vite.config.ts` 和静态资源路径。
@@ -105,3 +105,4 @@ PWA 需要安全上下文。本地 `localhost` 通常可以直接测试；部署
 
 - [技术架构与缓存说明](docs/TECHNICAL.md)
 - [PWA 手动验证清单](docs/PWA_CHECKLIST.md)
+  �证清单](docs/PWA_CHECKLIST.md)
