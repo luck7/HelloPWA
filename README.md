@@ -105,4 +105,3 @@ PWA 需要安全上下文。本地 `localhost` 通常可以直接测试；部署
 
 - [技术架构与缓存说明](docs/TECHNICAL.md)
 - [PWA 手动验证清单](docs/PWA_CHECKLIST.md)
-  �证清单](docs/PWA_CHECKLIST.md)
