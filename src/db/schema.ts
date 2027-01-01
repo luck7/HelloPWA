@@ -6,7 +6,7 @@
  * instead of wiping existing stores, so user data survives upgrades.
  */
 export const DB_NAME = "easy-vocab";
-export const DB_VERSION = 3;
+export const DB_VERSION = 5;
 
 export const STORE_NAMES = ["wordbooks", "entries", "importJobs", "dictCache"] as const;
 
@@ -23,6 +23,30 @@ export interface Wordbook {
   updatedAt: number;
 }
 
+/** One part-of-speech group of a word's senses （音标通常只挂在首组）。 */
+export interface Sense {
+  partOfSpeech: string;
+  phonetic: string;
+  definitions: string[];
+  /** 中文释义，与 definitions 按下标对应；缺省（undefined）视为尚未补全。 */
+  definitionsZh?: string[];
+  examples: string[];
+}
+
+/** Where dictionary enrichment data came from (溯源）. */
+export interface DictSourceInfo {
+  provider: string;
+  url?: string;
+  fetchedAt: number;
+}
+
+/**
+ * Dictionary enrichment state:
+ * pending = 待补全， done = 已补全（含手工填写的词条信息）,
+ * not-found = 词典未找到， failed = 请求失败可重试。
+ */
+export type EnrichStatus = "pending" | "done" | "not-found" | "failed";
+
 export interface WordEntry {
   id: string;
   wordbookId: string;
@@ -30,10 +54,11 @@ export interface WordEntry {
   headword: string;
   /** 归一化后的词头（小写、空白折叠），用于匹配与去重。 */
   normalizedHeadword: string;
-  phonetic: string;
-  partOfSpeech: string;
-  definitions: string[];
-  examples: string[];
+  /** 结构化释义（按词性分组；手工编辑与网络补全共用）。 */
+  senses: Sense[];
+  enrichStatus: EnrichStatus;
+  /** 词典补全来源；手工填写的词条为 null。 */
+  dictSource: DictSourceInfo | null;
   /** 用户自定义笔记。 */
   note: string;
   mastery: Mastery;

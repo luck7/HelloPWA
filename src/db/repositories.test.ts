@@ -93,16 +93,28 @@ describe("entry CRUD", () => {
     const book = await createWordbook("词条本");
     const entry = await createEntry(book.id, {
       headword: "  take   off ",
-      phonetic: " /teɪk ɒf/ ",
-      partOfSpeech: "短语动词",
-      definitions: [" 起飞 ", ""],
-      examples: ["The plane took off."],
+      senses: [
+        {
+          partOfSpeech: " 短语动词 ",
+          phonetic: " /teɪk ɒf/ ",
+          definitions: [" 起飞 ", ""],
+          examples: ["The plane took off."],
+        },
+      ],
       note: " 易错点 ",
     });
     expect(entry.headword).toBe("take off");
     expect(entry.normalizedHeadword).toBe("take off");
-    expect(entry.phonetic).toBe("/teɪk ɒf/");
-    expect(entry.definitions).toEqual(["起飞"]);
+    expect(entry.senses).toEqual([
+      {
+        partOfSpeech: "短语动词",
+        phonetic: "/teɪk ɒf/",
+        definitions: ["起飞"],
+        definitionsZh: [],
+        examples: ["The plane took off."],
+      },
+    ]);
+    expect(entry.enrichStatus).toBe("done");
     expect(entry.note).toBe("易错点");
     expect(entry.mastery).toBe("new");
     expect(entry.favorite).toBe(false);
@@ -127,15 +139,18 @@ describe("entry CRUD", () => {
 
   it("edits fields and renormalizes the headword on rename", async () => {
     const book = await createWordbook("词条本");
-    const entry = await createEntry(book.id, { headword: "apple", definitions: ["苹果"] });
+    const entry = await createEntry(book.id, {
+      headword: "apple",
+      senses: [{ partOfSpeech: "n.", phonetic: "", definitions: ["苹果"], examples: [] }],
+    });
     const updated = await updateEntry(entry.id, {
       headword: " Green  Apple ",
-      definitions: ["青苹果"],
+      senses: [{ partOfSpeech: "n.", phonetic: "", definitions: ["青苹果"], examples: [] }],
       note: "颜色相关的联想",
     });
     expect(updated.headword).toBe("Green Apple");
     expect(updated.normalizedHeadword).toBe("green apple");
-    expect(updated.definitions).toEqual(["青苹果"]);
+    expect(updated.senses[0]?.definitions).toEqual(["青苹果"]);
     expect(updated.note).toBe("颜色相关的联想");
     expect(updated.createdAt).toBe(entry.createdAt);
   });
@@ -168,9 +183,20 @@ describe("entry CRUD", () => {
 
   it("searches by headword and by definition text", async () => {
     const book = await createWordbook("词条本");
-    await createEntry(book.id, { headword: "take off", definitions: ["起飞"] });
-    await createEntry(book.id, { headword: "apple", definitions: ["苹果", "苹果公司"] });
-    await createEntry(book.id, { headword: "banana", definitions: ["香蕉"] });
+    await createEntry(book.id, {
+      headword: "take off",
+      senses: [{ partOfSpeech: "短语动词", phonetic: "", definitions: ["起飞"], examples: [] }],
+    });
+    await createEntry(book.id, {
+      headword: "apple",
+      senses: [
+        { partOfSpeech: "n.", phonetic: "", definitions: ["苹果", "苹果公司"], examples: [] },
+      ],
+    });
+    await createEntry(book.id, {
+      headword: "banana",
+      senses: [{ partOfSpeech: "n.", phonetic: "", definitions: ["香蕉"], examples: [] }],
+    });
 
     expect((await searchEntries(book.id, "TAKE")).map((e) => e.headword)).toEqual(["take off"]);
     expect((await searchEntries(book.id, "苹果")).map((e) => e.headword)).toEqual(["apple"]);

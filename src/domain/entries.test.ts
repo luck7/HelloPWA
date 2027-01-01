@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { WordEntry } from "../db/schema";
 import {
+  cleanSenses,
   entryMatchesQuery,
+  flattenDefinitions,
+  flattenDefinitionsZh,
+  isEnrichable,
   isUnmastered,
+  missingZhCount,
+  needsTranslation,
+  primaryPhonetic,
   sortEntries,
   splitLines,
   summarizeEntries,
@@ -14,10 +21,9 @@ function makeEntry(partial: Partial<WordEntry> = {}): WordEntry {
     wordbookId: "book-1",
     headword: "apple",
     normalizedHeadword: "apple",
-    phonetic: "",
-    partOfSpeech: "",
-    definitions: [],
-    examples: [],
+    senses: [],
+    enrichStatus: "pending",
+    dictSource: null,
     note: "",
     mastery: "new",
     favorite: false,
@@ -54,7 +60,14 @@ describe("entryMatchesQuery", () => {
   const entry = makeEntry({
     headword: "Take Off",
     normalizedHeadword: "take off",
-    definitions: ["起飞", "脱下（衣服）"],
+    senses: [
+      {
+        partOfSpeech: "短语动词",
+        phonetic: "",
+        definitions: ["起飞", "脱下（衣服）"],
+        examples: [],
+      },
+    ],
   });
 
   it("matches headword case-insensitively", () => {
@@ -104,5 +117,95 @@ describe("summarizeEntries / isUnmastered", () => {
     expect(isUnmastered(makeEntry({ mastery: "mastered" }))).toBe(false);
     expect(isUnmastered(makeEntry({ mastery: "unknown" }))).toBe(true);
     expect(isUnmastered(makeEntry({ mastery: "new" }))).toBe(true);
+  });
+});
+
+describe("sense helpers", () => {
+  const entry = makeEntry({
+    senses: [
+      {
+        partOfSpeech: "n.",
+        phonetic: "/ˈæpl/",
+        definitions: ["苹果"],
+        examples: ["An apple a day."],
+      },
+      { partOfSpeech: "v.", phonetic: "", definitions: ["结苹果"], examples: [] },
+    ],
+  });
+
+  it("flattens definitions across senses", () => {
+    expect(flattenDefinitions(entry)).toEqual(["苹果", "结苹果"]);
+  });
+
+  it("finds the first non-empty phonetic", () => {
+    expect(primaryPhonetic(entry)).toBe("/ˈæpl/");
+    expect(primaryPhonetic(makeEntry({ senses: [] }))).toBe("");
+  });
+
+  it("is enrichable only when senses are empty and status is not done", () => {
+    expect(isEnrichable(makeEntry({ senses: [], enrichStatus: "pending" }))).toBe(true);
+    expect(isEnrichable(makeEntry({ senses: [], enrichStatus: "failed" }))).toBe(true);
+    expect(isEnrichable(makeEntry({ senses: [], enrichStatus: "not-found" }))).toBe(true);
+    expect(isEnrichable(entry)).toBe(false);
+    expect(isEnrichable(makeEntry({ senses: [], enrichStatus: "done" }))).toBe(false);
+  });
+
+  it("cleanSenses trims fields and drops empty senses", () => {
+    expect(
+      cleanSenses([
+        { partOfSpeech: " ", phonetic: "", definitions: [], examples: [] },
+        { partOfSpeech: " n. ", phonetic: " /x/ ", definitions: [" 苹果 ", ""], examples: [] },
+      ]),
+    ).toEqual([
+      {
+        partOfSpeech: "n.",
+        phonetic: "/x/",
+        definitions: ["苹果"],
+        definitionsZh: [],
+        examples: [],
+      },
+    ]);
+    expect(cleanSenses(undefined)).toEqual([]);
+  });
+});
+
+describe("Chinese definition helpers", () => {
+  const sense = (definitions: string[], definitionsZh?: string[]) => ({
+    partOfSpeech: "n.",
+    phonetic: "",
+    definitions,
+    definitionsZh,
+    examples: [],
+  });
+
+  it("counts definitions without a Chinese translation", () => {
+    const entry = makeEntry({ senses: [sense(["apple", "fruit"], ["苹果"])] });
+    expect(missingZhCount(entry)).toBe(1);
+    expect(needsTranslation(entry)).toBe(true);
+  });
+
+  it("treats missing definitionsZh as fully untranslated", () => {
+    const entry = makeEntry({ senses: [sense(["apple", "fruit"])] });
+    expect(missingZhCount(entry)).toBe(2);
+    expect(flattenDefinitionsZh(entry)).toEqual([]);
+  });
+
+  it("needs no translation when every definition has Chinese", () => {
+    const entry = makeEntry({ senses: [sense(["apple"], ["苹果"])] });
+    expect(missingZhCount(entry)).toBe(0);
+    expect(needsTranslation(entry)).toBe(false);
+    expect(flattenDefinitionsZh(entry)).toEqual(["苹果"]);
+  });
+
+  it("cleanSenses keeps trimmed Chinese definitions", () => {
+    expect(cleanSenses([sense(["apple"], [" 苹果 "])])).toEqual([
+      {
+        partOfSpeech: "n.",
+        phonetic: "",
+        definitions: ["apple"],
+        definitionsZh: ["苹果"],
+        examples: [],
+      },
+    ]);
   });
 });

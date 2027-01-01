@@ -197,4 +197,158 @@ describe("schema upgrade", () => {
     await closeVocabDatabase({ name, version: 3 });
     await deleteVocabDatabase(name);
   });
+
+  it("migrates flat entry fields to senses at v4", async () => {
+    const name = "easy-vocab-senses-test";
+
+    const dbV3 = await openVocabDatabase({ name, version: 3 });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = dbV3.transaction("entries", "readwrite");
+      const store = transaction.objectStore("entries");
+      store.put({
+        id: "entry-filled",
+        wordbookId: "book-1",
+        headword: "apple",
+        normalizedHeadword: "apple",
+        phonetic: "/ˈæpl/",
+        partOfSpeech: "n.",
+        definitions: ["苹果"],
+        examples: ["An apple a day."],
+        note: "",
+        mastery: "new",
+        favorite: false,
+        source: "manual",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      store.put({
+        id: "entry-empty",
+        wordbookId: "book-1",
+        headword: "banana",
+        normalizedHeadword: "banana",
+        phonetic: "",
+        partOfSpeech: "",
+        definitions: [],
+        examples: [],
+        note: "n",
+        mastery: "unknown",
+        favorite: true,
+        source: "import",
+        createdAt: 2,
+        updatedAt: 2,
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    await closeVocabDatabase({ name, version: 3 });
+
+    const dbV4 = await openVocabDatabase({ name, version: 4 });
+    const readEntry = (id: string) =>
+      new Promise<Record<string, unknown>>((resolve, reject) => {
+        const request = dbV4.transaction("entries", "readonly").objectStore("entries").get(id);
+        request.onsuccess = () => resolve(request.result as Record<string, unknown>);
+        request.onerror = () => reject(request.error);
+      });
+
+    const filled = await readEntry("entry-filled");
+    expect(filled.senses).toEqual([
+      {
+        partOfSpeech: "n.",
+        phonetic: "/ˈæpl/",
+        definitions: ["苹果"],
+        examples: ["An apple a day."],
+      },
+    ]);
+    expect(filled.enrichStatus).toBe("done");
+    expect(filled.dictSource).toBeNull();
+    expect(filled.phonetic).toBeUndefined();
+    expect(filled.definitions).toBeUndefined();
+
+    const empty = await readEntry("entry-empty");
+    expect(empty.senses).toEqual([]);
+    expect(empty.enrichStatus).toBe("pending");
+    expect(empty.note).toBe("n");
+    expect(empty.favorite).toBe(true);
+
+    await closeVocabDatabase({ name, version: 4 });
+    await deleteVocabDatabase(name);
+  });
+
+  it("backfills definitionsZh at v5 on entries and cached senses", async () => {
+    const name = "easy-vocab-zh-test";
+
+    const dbV4 = await openVocabDatabase({ name, version: 4 });
+    await new Promise<void>((resolve, reject) => {
+      const entriesTx = dbV4.transaction("entries", "readwrite");
+      entriesTx.objectStore("entries").put({
+        id: "entry-1",
+        wordbookId: "book-1",
+        headword: "apple",
+        normalizedHeadword: "apple",
+        senses: [
+          { partOfSpeech: "n.", phonetic: "/ˈæpl/", definitions: ["A fruit."], examples: [] },
+        ],
+        enrichStatus: "done",
+        dictSource: null,
+        note: "",
+        mastery: "new",
+        favorite: false,
+        source: "manual",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const cacheTx = dbV4.transaction("dictCache", "readwrite");
+      cacheTx.objectStore("dictCache").put({
+        key: "apple",
+        headword: "apple",
+        payload: {
+          provider: "fake",
+          senses: [
+            { partOfSpeech: "n.", phonetic: "/ˈæpl/", definitions: ["A fruit."], examples: [] },
+          ],
+        },
+        fetchedAt: 5,
+      });
+      entriesTx.oncomplete = () => {
+        cacheTx.oncomplete = () => resolve();
+        cacheTx.onerror = () => reject(cacheTx.error);
+      };
+      entriesTx.onerror = () => reject(entriesTx.error);
+    });
+    await closeVocabDatabase({ name, version: 4 });
+
+    const dbV5 = await openVocabDatabase({ name, version: 5 });
+    const readEntry = () =>
+      new Promise<Record<string, unknown>>((resolve, reject) => {
+        const request = dbV5
+          .transaction("entries", "readonly")
+          .objectStore("entries")
+          .get("entry-1");
+        request.onsuccess = () => resolve(request.result as Record<string, unknown>);
+        request.onerror = () => reject(request.error);
+      });
+    const entry = await readEntry();
+    expect(entry.senses).toEqual([
+      {
+        partOfSpeech: "n.",
+        phonetic: "/ˈæpl/",
+        definitions: ["A fruit."],
+        definitionsZh: [],
+        examples: [],
+      },
+    ]);
+
+    const cache = (await new Promise<unknown>((resolve, reject) => {
+      const request = dbV5
+        .transaction("dictCache", "readonly")
+        .objectStore("dictCache")
+        .get("apple");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    })) as { payload: { senses: Array<Record<string, unknown>> } };
+    expect(cache.payload.senses[0]?.definitionsZh).toEqual([]);
+
+    await closeVocabDatabase({ name, version: 5 });
+    await deleteVocabDatabase(name);
+  });
 });

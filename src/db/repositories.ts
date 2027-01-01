@@ -1,5 +1,6 @@
 import { createId } from "../domain/id";
 import {
+  cleanSenses,
   entryMatchesQuery,
   sortEntries,
   summarizeEntries,
@@ -17,7 +18,7 @@ import {
   getRecord,
   putRecord,
 } from "./database";
-import type { Wordbook, WordEntry } from "./schema";
+import type { Sense, Wordbook, WordEntry } from "./schema";
 
 export type { EntrySortMode };
 
@@ -112,18 +113,8 @@ export async function listWordbooksWithStats(): Promise<WordbookWithStats[]> {
 
 export interface EntryInput {
   headword: string;
-  phonetic?: string;
-  partOfSpeech?: string;
-  definitions?: string[];
-  examples?: string[];
+  senses?: Sense[];
   note?: string;
-}
-
-function cleanLines(lines: readonly string[] | undefined): string[] {
-  if (!lines) {
-    return [];
-  }
-  return lines.map((line) => line.trim()).filter((line) => line.length > 0);
 }
 
 /** Build an entry value with normalized headword and default mastery state. */
@@ -139,10 +130,9 @@ export function buildEntry(
     wordbookId,
     headword: display,
     normalizedHeadword: normalizeHeadword(display),
-    phonetic: "",
-    partOfSpeech: "",
-    definitions: [],
-    examples: [],
+    senses: [],
+    enrichStatus: "pending",
+    dictSource: null,
     note: "",
     mastery: "new",
     favorite: false,
@@ -180,12 +170,12 @@ export async function createEntry(wordbookId: string, input: EntryInput): Promis
   if (await findDuplicate(wordbookId, normalized)) {
     throw new Error(`该单词本中已存在「${headword}」`);
   }
+  const senses = cleanSenses(input.senses);
   const entry: WordEntry = {
     ...buildEntry(wordbookId, headword),
-    phonetic: (input.phonetic ?? "").trim(),
-    partOfSpeech: (input.partOfSpeech ?? "").trim(),
-    definitions: cleanLines(input.definitions),
-    examples: cleanLines(input.examples),
+    senses,
+    // Manually supplied content counts as filled; keep it safe from enrichment.
+    enrichStatus: senses.length > 0 ? "done" : "pending",
     note: (input.note ?? "").trim(),
   };
   await putRecord("entries", entry);
@@ -220,17 +210,11 @@ export async function updateEntry(id: string, patch: Partial<EntryInput>): Promi
     updated.headword = headword;
     updated.normalizedHeadword = normalized;
   }
-  if (patch.phonetic !== undefined) {
-    updated.phonetic = patch.phonetic.trim();
-  }
-  if (patch.partOfSpeech !== undefined) {
-    updated.partOfSpeech = patch.partOfSpeech.trim();
-  }
-  if (patch.definitions !== undefined) {
-    updated.definitions = cleanLines(patch.definitions);
-  }
-  if (patch.examples !== undefined) {
-    updated.examples = cleanLines(patch.examples);
+  if (patch.senses !== undefined) {
+    updated.senses = cleanSenses(patch.senses);
+    // Editing senses: a non-empty result is user-filled (mark done so
+    // enrichment never overwrites it); clearing them reopens enrichment.
+    updated.enrichStatus = updated.senses.length > 0 ? "done" : "pending";
   }
   if (patch.note !== undefined) {
     updated.note = patch.note.trim();
