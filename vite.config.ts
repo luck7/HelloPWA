@@ -3,10 +3,11 @@ import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
-  const appName = env.VITE_APP_NAME || "HelloPWA";
-  const shortName = env.VITE_APP_SHORT_NAME || appName;
-  const description = env.VITE_APP_DESCRIPTION || "一个可离线使用的渐进式 Web 应用";
-  const themeColor = env.VITE_APP_THEME_COLOR || "#4f46e5";
+  const appName = env.VITE_APP_NAME || "星枢 OrbitHub";
+  const shortName = env.VITE_APP_SHORT_NAME || "星枢";
+  const description =
+    env.VITE_APP_DESCRIPTION || "卫星、地面站与站内设备运维管理应用，支持离线使用";
+  const themeColor = env.VITE_APP_THEME_COLOR || "#1e3a8a";
   const backgroundColor = env.VITE_APP_BACKGROUND_COLOR || "#f8fafc";
 
   return {
@@ -42,7 +43,7 @@ export default defineConfig(({ mode }) => {
           display: "standalone",
           theme_color: themeColor,
           background_color: backgroundColor,
-          categories: ["education", "utilities"],
+          categories: ["utilities", "productivity"],
           icons: [
             {
               src: "/icons/icon-192.png",

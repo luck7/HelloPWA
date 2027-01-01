@@ -3,79 +3,50 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="HelloPWA - 一个可离线使用的渐进式 Web 应用起始项目" />
-    <meta name="theme-color" content="#4f46e5" />
+    <meta
+      name="description"
+      content="星枢 OrbitHub - 卫星、地面站与站内设备运维管理应用，支持离线使用"
+    />
+    <meta name="theme-color" content="#1e3a8a" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="HelloPWA" />
-    <title>HelloPWA · 渐进式 Web 应用</title>
+    <meta name="apple-mobile-web-app-title" content="星枢" />
+    <title>星枢 OrbitHub · 卫星地面运维管理</title>
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <a class="brand" href="/" aria-label="HelloPWA 首页">
+        <a class="brand" href="#/overview" aria-label="星枢 OrbitHub 首页">
           <img src="/icons/icon-192.png" alt="" width="40" height="40" />
-          <span>HelloPWA</span>
+          <span class="brand-text">
+            <strong>星枢</strong>
+            <small>OrbitHub</small>
+          </span>
         </a>
-        <span id="connection-status" class="status-badge" data-status="online" role="status"
-          >在线</span
-        >
+        <div class="topbar-actions">
+          <button id="install-button" class="button button-primary button-sm" type="button" hidden>
+            安装应用
+          </button>
+          <button id="update-button" class="button button-secondary button-sm" type="button" hidden>
+            更新应用
+          </button>
+          <span id="connection-status" class="status-badge" data-status="online" role="status"
+            >在线</span
+          >
+        </div>
       </header>
 
-      <main>
-        <section class="hero" aria-labelledby="hero-title">
-          <p class="eyebrow">PROGRESSIVE WEB APP</p>
-          <h1 id="hero-title">让应用，<span>离线也能抵达。</span></h1>
-          <p class="lead">
-            一个基于 Vite 和 TypeScript 的 PWA 起始项目，已准备好应用清单、离线缓存与安装体验。
-          </p>
-          <div class="actions">
-            <button id="install-button" class="button button-primary" type="button" hidden>
-              安装应用
-            </button>
-            <button id="update-button" class="button button-secondary" type="button" hidden>
-              更新应用
-            </button>
-            <a class="button button-secondary" href="#features">了解特性</a>
-          </div>
-        </section>
-
-        <section id="features" class="feature-grid" aria-label="项目特性">
-          <article class="feature-card">
-            <span class="feature-icon" aria-hidden="true">✓</span>
-            <h2>可离线使用</h2>
-            <p>首次访问后缓存应用资源，弱网或离线时继续打开。</p>
-          </article>
-          <article class="feature-card">
-            <span class="feature-icon" aria-hidden="true">↗</span>
-            <h2>像原生应用一样安装</h2>
-            <p>支持桌面和移动设备安装，无需应用商店。</p>
-          </article>
-          <article class="feature-card">
-            <span class="feature-icon" aria-hidden="true">◇</span>
-            <h2>随时可以扩展</h2>
-            <p>清晰的入口、配置和文档，方便后续接入自己的功能。</p>
-          </article>
-        </section>
-
-        <section class="next-steps" aria-labelledby="next-steps-title">
-          <div>
-            <p class="eyebrow">GET STARTED</p>
-            <h2 id="next-steps-title">从这里开始</h2>
-          </div>
-          <p>
-            先运行 <code>npm install</code>，再执行 <code>npm run dev</code>。 查看项目 README
-            了解完整的开发与部署说明。
-          </p>
-        </section>
-      </main>
+      <div class="app-layout">
+        <nav id="app-nav" class="app-nav" aria-label="主导航"></nav>
+        <main id="app-main" class="app-main" tabindex="-1"></main>
+      </div>
 
       <footer>
-        <span>HelloPWA · Learning PWA</span>
-        <span>Built with Vite + TypeScript</span>
+        <span>星枢 OrbitHub · 本地优先的离线运维应用</span>
+        <span>Vite + TypeScript + PWA</span>
       </footer>
     </div>
 
