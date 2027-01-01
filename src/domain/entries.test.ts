@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import type { WordEntry } from "../db/schema";
+import {
+  entryMatchesQuery,
+  isUnmastered,
+  sortEntries,
+  splitLines,
+  summarizeEntries,
+} from "./entries";
+
+function makeEntry(partial: Partial<WordEntry> = {}): WordEntry {
+  return {
+    id: partial.id ?? "entry-1",
+    wordbookId: "book-1",
+    headword: "apple",
+    normalizedHeadword: "apple",
+    phonetic: "",
+    partOfSpeech: "",
+    definitions: [],
+    examples: [],
+    note: "",
+    mastery: "new",
+    favorite: false,
+    source: "manual",
+    createdAt: 1000,
+    updatedAt: 1000,
+    ...partial,
+  };
+}
+
+describe("sortEntries", () => {
+  const entries = [
+    makeEntry({ id: "1", headword: "banana", normalizedHeadword: "banana", createdAt: 3 }),
+    makeEntry({ id: "2", headword: "Apple", normalizedHeadword: "apple", createdAt: 1 }),
+    makeEntry({ id: "3", headword: "cherry", normalizedHeadword: "cherry", createdAt: 2 }),
+  ];
+
+  it("sorts alphabetically by normalized headword by default", () => {
+    expect(sortEntries(entries, "headword").map((e) => e.id)).toEqual(["2", "1", "3"]);
+  });
+
+  it("sorts newest first by createdAt", () => {
+    expect(sortEntries(entries, "createdAt").map((e) => e.id)).toEqual(["1", "3", "2"]);
+  });
+
+  it("does not mutate the input array", () => {
+    const input = [...entries];
+    sortEntries(input, "createdAt");
+    expect(input.map((e) => e.id)).toEqual(["1", "2", "3"]);
+  });
+});
+
+describe("entryMatchesQuery", () => {
+  const entry = makeEntry({
+    headword: "Take Off",
+    normalizedHeadword: "take off",
+    definitions: ["起飞", "脱下（衣服）"],
+  });
+
+  it("matches headword case-insensitively", () => {
+    expect(entryMatchesQuery(entry, "TAKE")).toBe(true);
+  });
+
+  it("matches phrases with collapsed whitespace", () => {
+    expect(entryMatchesQuery(entry, "  take   off ")).toBe(true);
+  });
+
+  it("matches definition text", () => {
+    expect(entryMatchesQuery(entry, "起飞")).toBe(true);
+    expect(entryMatchesQuery(entry, "脱下")).toBe(true);
+  });
+
+  it("matches everything for an empty query", () => {
+    expect(entryMatchesQuery(entry, "   ")).toBe(true);
+  });
+
+  it("does not match unrelated text", () => {
+    expect(entryMatchesQuery(entry, "landing")).toBe(false);
+  });
+});
+
+describe("splitLines", () => {
+  it("splits, trims and drops empty lines", () => {
+    expect(splitLines(" one \n\ntwo\r\n  three  \n")).toEqual(["one", "two", "three"]);
+  });
+
+  it("returns an empty list for blank input", () => {
+    expect(splitLines("")).toEqual([]);
+    expect(splitLines("\n\n")).toEqual([]);
+  });
+});
+
+describe("summarizeEntries / isUnmastered", () => {
+  it("counts total and unmastered (not yet mastered) entries", () => {
+    const entries = [
+      makeEntry({ mastery: "new" }),
+      makeEntry({ mastery: "mastered" }),
+      makeEntry({ mastery: "unknown" }),
+    ];
+    expect(summarizeEntries(entries)).toEqual({ entryCount: 3, unmasteredCount: 2 });
+  });
+
+  it("treats only mastered as mastered", () => {
+    expect(isUnmastered(makeEntry({ mastery: "mastered" }))).toBe(false);
+    expect(isUnmastered(makeEntry({ mastery: "unknown" }))).toBe(true);
+    expect(isUnmastered(makeEntry({ mastery: "new" }))).toBe(true);
+  });
+});

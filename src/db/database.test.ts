@@ -115,4 +115,43 @@ describe("schema upgrade", () => {
     await closeVocabDatabase({ name, version: 2 });
     await deleteVocabDatabase(name);
   });
+
+  it("backfills the v2 note field on existing entries", async () => {
+    const name = "easy-vocab-note-test";
+
+    const dbV1 = await openVocabDatabase({ name, version: 1 });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = dbV1.transaction("entries", "readwrite");
+      transaction.objectStore("entries").put({
+        id: "entry-1",
+        wordbookId: "book-1",
+        headword: "apple",
+        normalizedHeadword: "apple",
+        phonetic: "",
+        partOfSpeech: "",
+        definitions: [],
+        examples: [],
+        mastery: "new",
+        favorite: false,
+        source: "manual",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    await closeVocabDatabase({ name, version: 1 });
+
+    const dbV2 = await openVocabDatabase({ name, version: 2 });
+    const record = (await new Promise<unknown>((resolve, reject) => {
+      const request = dbV2.transaction("entries", "readonly").objectStore("entries").get("entry-1");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    })) as { headword: string; note?: unknown };
+    expect(record.headword).toBe("apple");
+    expect(record.note).toBe("");
+
+    await closeVocabDatabase({ name, version: 2 });
+    await deleteVocabDatabase(name);
+  });
 });

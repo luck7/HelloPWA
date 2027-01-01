@@ -1,4 +1,11 @@
-import { DB_NAME, DB_VERSION, STORE_NAMES, type StoreName, type VocabDBSchema } from "./schema";
+import {
+  DB_NAME,
+  DB_VERSION,
+  STORE_NAMES,
+  type StoreName,
+  type VocabDBSchema,
+  type WordEntry,
+} from "./schema";
 
 export interface OpenDatabaseOptions {
   /** Defaults to {@link DB_NAME}; overridable for tests. */
@@ -41,11 +48,28 @@ function createInitialStores(db: IDBDatabase): void {
  * Upgrade path. Each schema version adds its own step here; steps only ever
  * add stores/indexes or transform data in place — never delete the database.
  */
-function runUpgrade(db: IDBDatabase, oldVersion: number): void {
+function runUpgrade(db: IDBDatabase, oldVersion: number, transaction: IDBTransaction): void {
   if (oldVersion < 1) {
     createInitialStores(db);
   }
-  // Future versions: `if (oldVersion < 2) { ... }` etc.
+  if (oldVersion < 2) {
+    // v2: WordEntry gains a user `note` field; backfill existing records.
+    const entriesStore = transaction.objectStore("entries");
+    const cursorRequest = entriesStore.openCursor();
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (!cursor) {
+        return;
+      }
+      const value = cursor.value as { note?: unknown };
+      if (typeof value.note !== "string") {
+        value.note = "";
+        cursor.update(value);
+      }
+      cursor.continue();
+    };
+  }
+  // Future versions: `if (oldVersion < 3) { ... }` etc.
 }
 
 /** Open (and cache) the vocabulary database, creating stores on first run. */
@@ -62,7 +86,9 @@ export function openVocabDatabase(options: OpenDatabaseOptions = {}): Promise<ID
     const request = indexedDB.open(name, version);
 
     request.onupgradeneeded = (event) => {
-      runUpgrade(request.result, (event as IDBVersionChangeEvent).oldVersion);
+      const versionEvent = event as IDBVersionChangeEvent;
+      // The upgrade transaction is non-null during onupgradeneeded.
+      runUpgrade(request.result, versionEvent.oldVersion, request.transaction as IDBTransaction);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Failed to open IndexedDB"));
@@ -115,6 +141,50 @@ function transactionToPromise(transaction: IDBTransaction): Promise<void> {
       reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
     transaction.onerror = () =>
       reject(transaction.error ?? new Error("IndexedDB transaction failed"));
+  });
+}
+
+/**
+ * Run `run` inside a single transaction spanning several stores. Requests
+ * scheduled synchronously (or from request handlers, e.g. cursor callbacks)
+ * keep the transaction alive until they finish; the returned promise
+ * resolves on transaction commit.
+ */
+async function withStores(
+  storeNames: readonly StoreName[],
+  mode: IDBTransactionMode,
+  run: (getStore: (name: StoreName) => IDBObjectStore) => void,
+): Promise<void> {
+  const db = await openVocabDatabase();
+  const transaction = db.transaction([...storeNames], mode);
+  run((name) => transaction.objectStore(name));
+  await transactionToPromise(transaction);
+}
+
+/** Delete a wordbook and every entry it owns, atomically (no orphan entries). */
+export async function deleteWordbookWithEntries(wordbookId: string): Promise<void> {
+  await withStores(["wordbooks", "entries"], "readwrite", (getStore) => {
+    const entriesStore = getStore("entries");
+    const request = entriesStore.index("by-wordbookId").getAll(wordbookId);
+    request.onsuccess = () => {
+      for (const entry of request.result as WordEntry[]) {
+        entriesStore.delete(entry.id);
+      }
+    };
+    getStore("wordbooks").delete(wordbookId);
+  });
+}
+
+/** Delete several entries in one transaction. */
+export async function deleteEntriesByIds(entryIds: readonly string[]): Promise<void> {
+  if (entryIds.length === 0) {
+    return;
+  }
+  await withStores(["entries"], "readwrite", (getStore) => {
+    const store = getStore("entries");
+    for (const id of entryIds) {
+      store.delete(id);
+    }
   });
 }
 
