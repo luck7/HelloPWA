@@ -1,0 +1,193 @@
+import { IDBFactory as FakeIDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeVocabDatabase, deleteVocabDatabase, getAllRecords, putRecord } from "./database";
+import {
+  buildEntry,
+  countWordbooks,
+  createEntry,
+  createWordbook,
+  deleteEntries,
+  deleteEntry,
+  deleteWordbook,
+  getEntry,
+  getWordbook,
+  listEntriesByWordbook,
+  listWordbooksWithStats,
+  searchEntries,
+  updateEntry,
+  updateWordbook,
+} from "./repositories";
+import { DB_NAME } from "./schema";
+
+// Node has no IndexedDB; point the global at the in-memory implementation.
+globalThis.indexedDB = new FakeIDBFactory() as unknown as IDBFactory;
+
+async function resetDefaultDatabase(): Promise<void> {
+  await closeVocabDatabase();
+  await deleteVocabDatabase(DB_NAME);
+}
+
+beforeEach(async () => {
+  await resetDefaultDatabase();
+});
+
+afterEach(async () => {
+  await resetDefaultDatabase();
+});
+
+describe("wordbook CRUD", () => {
+  it("rejects a blank wordbook name", async () => {
+    await expect(createWordbook("   ")).rejects.toThrow("单词本名称不能为空");
+  });
+
+  it("renames a wordbook and updates its description", async () => {
+    const book = await createWordbook("旧名字");
+    const updated = await updateWordbook(book.id, { name: " 新名字 ", description: " 说明 " });
+    expect(updated.name).toBe("新名字");
+    expect(updated.description).toBe("说明");
+    expect(updated.createdAt).toBe(book.createdAt);
+    expect(await getWordbook(book.id)).toEqual(updated);
+  });
+
+  it("rejects renaming a missing wordbook or to a blank name", async () => {
+    await expect(updateWordbook("missing", { name: "x" })).rejects.toThrow("单词本不存在");
+    const book = await createWordbook("单词本");
+    await expect(updateWordbook(book.id, { name: " " })).rejects.toThrow("单词本名称不能为空");
+  });
+
+  it("deletes a wordbook together with its entries, leaving no orphans", async () => {
+    const bookA = await createWordbook("A 本");
+    const bookB = await createWordbook("B 本");
+    await createEntry(bookA.id, { headword: "apple" });
+    await createEntry(bookA.id, { headword: "banana" });
+    await createEntry(bookB.id, { headword: "cherry" });
+
+    await deleteWordbook(bookA.id);
+
+    expect(await getWordbook(bookA.id)).toBeUndefined();
+    expect(await listEntriesByWordbook(bookA.id)).toEqual([]);
+    expect((await listEntriesByWordbook(bookB.id)).map((e) => e.headword)).toEqual(["cherry"]);
+    expect(await getAllRecords("entries")).toHaveLength(1);
+    expect(await countWordbooks()).toBe(1);
+  });
+
+  it("reports entry and unmastered counts per wordbook", async () => {
+    const book = await createWordbook("统计本");
+    await createEntry(book.id, { headword: "apple" });
+    const mastered = buildEntry(book.id, "banana");
+    mastered.mastery = "mastered";
+    await putRecord("entries", mastered);
+    const unknown = buildEntry(book.id, "cherry");
+    unknown.mastery = "unknown";
+    await putRecord("entries", unknown);
+
+    const [stats] = await listWordbooksWithStats();
+    expect(stats.wordbook.id).toBe(book.id);
+    expect(stats.entryCount).toBe(3);
+    expect(stats.unmasteredCount).toBe(2);
+  });
+});
+
+describe("entry CRUD", () => {
+  it("creates an entry with trimmed fields", async () => {
+    const book = await createWordbook("词条本");
+    const entry = await createEntry(book.id, {
+      headword: "  take   off ",
+      phonetic: " /teɪk ɒf/ ",
+      partOfSpeech: "短语动词",
+      definitions: [" 起飞 ", ""],
+      examples: ["The plane took off."],
+      note: " 易错点 ",
+    });
+    expect(entry.headword).toBe("take off");
+    expect(entry.normalizedHeadword).toBe("take off");
+    expect(entry.phonetic).toBe("/teɪk ɒf/");
+    expect(entry.definitions).toEqual(["起飞"]);
+    expect(entry.note).toBe("易错点");
+    expect(entry.mastery).toBe("new");
+    expect(entry.favorite).toBe(false);
+    expect(await getEntry(entry.id)).toEqual(entry);
+  });
+
+  it("rejects blank headwords, duplicates and missing wordbooks", async () => {
+    const book = await createWordbook("词条本");
+    await expect(createEntry(book.id, { headword: "  " })).rejects.toThrow("单词或词组不能为空");
+    await createEntry(book.id, { headword: "Apple" });
+    await expect(createEntry(book.id, { headword: " apple " })).rejects.toThrow("已存在");
+    await expect(createEntry("missing-book", { headword: "x" })).rejects.toThrow("单词本不存在");
+  });
+
+  it("allows the same headword in different wordbooks", async () => {
+    const bookA = await createWordbook("A 本");
+    const bookB = await createWordbook("B 本");
+    await createEntry(bookA.id, { headword: "apple" });
+    const inB = await createEntry(bookB.id, { headword: "apple" });
+    expect(inB.headword).toBe("apple");
+  });
+
+  it("edits fields and renormalizes the headword on rename", async () => {
+    const book = await createWordbook("词条本");
+    const entry = await createEntry(book.id, { headword: "apple", definitions: ["苹果"] });
+    const updated = await updateEntry(entry.id, {
+      headword: " Green  Apple ",
+      definitions: ["青苹果"],
+      note: "颜色相关的联想",
+    });
+    expect(updated.headword).toBe("Green Apple");
+    expect(updated.normalizedHeadword).toBe("green apple");
+    expect(updated.definitions).toEqual(["青苹果"]);
+    expect(updated.note).toBe("颜色相关的联想");
+    expect(updated.createdAt).toBe(entry.createdAt);
+  });
+
+  it("rejects renaming an entry onto itself or another entry", async () => {
+    const book = await createWordbook("词条本");
+    const first = await createEntry(book.id, { headword: "apple" });
+    const second = await createEntry(book.id, { headword: "banana" });
+
+    // Renaming to its own normalized form (different case) is allowed.
+    const renamed = await updateEntry(first.id, { headword: "Apple" });
+    expect(renamed.headword).toBe("Apple");
+
+    await expect(updateEntry(second.id, { headword: "APPLE" })).rejects.toThrow("已存在");
+    await expect(updateEntry("missing", { headword: "x" })).rejects.toThrow("词条不存在");
+  });
+
+  it("deletes single and multiple entries", async () => {
+    const book = await createWordbook("词条本");
+    const a = await createEntry(book.id, { headword: "apple" });
+    const b = await createEntry(book.id, { headword: "banana" });
+    const c = await createEntry(book.id, { headword: "cherry" });
+
+    await deleteEntry(a.id);
+    expect(await getEntry(a.id)).toBeUndefined();
+
+    await deleteEntries([b.id, c.id, b.id]);
+    expect(await listEntriesByWordbook(book.id)).toEqual([]);
+  });
+
+  it("searches by headword and by definition text", async () => {
+    const book = await createWordbook("词条本");
+    await createEntry(book.id, { headword: "take off", definitions: ["起飞"] });
+    await createEntry(book.id, { headword: "apple", definitions: ["苹果", "苹果公司"] });
+    await createEntry(book.id, { headword: "banana", definitions: ["香蕉"] });
+
+    expect((await searchEntries(book.id, "TAKE")).map((e) => e.headword)).toEqual(["take off"]);
+    expect((await searchEntries(book.id, "苹果")).map((e) => e.headword)).toEqual(["apple"]);
+    expect(await searchEntries(book.id, "不存在的词")).toEqual([]);
+    expect(await searchEntries(book.id, "")).toHaveLength(3);
+  });
+
+  it("lists entries alphabetically by default and newest-first on request", async () => {
+    const book = await createWordbook("词条本");
+    await createEntry(book.id, { headword: "banana" });
+    await createEntry(book.id, { headword: "apple" });
+
+    expect((await listEntriesByWordbook(book.id)).map((e) => e.headword)).toEqual([
+      "apple",
+      "banana",
+    ]);
+    const byCreated = await listEntriesByWordbook(book.id, "createdAt");
+    expect(byCreated[0]?.headword).toBe("apple");
+  });
+});

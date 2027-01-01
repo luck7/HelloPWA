@@ -1,8 +1,9 @@
 import { registerSW } from "virtual:pwa-register";
 import { openVocabDatabase } from "./db/database";
-import { countWordbooks } from "./db/repositories";
 import { DB_NAME, DB_VERSION } from "./db/schema";
+import { initWordbooksPanel } from "./features/wordbooks";
 import "./style.css";
+import { showToast } from "./ui/toast";
 import { getConnectionStatus, getConnectionStatusLabel } from "./utils/network";
 
 const APP_SHORT_NAME = "轻松单词";
@@ -28,21 +29,9 @@ function getElement<T extends HTMLElement>(selector: string): T {
 const installButton = getElement<HTMLButtonElement>("#install-button");
 const updateButton = getElement<HTMLButtonElement>("#update-button");
 const statusBadge = getElement<HTMLSpanElement>("#connection-status");
-const toast = getElement<HTMLDivElement>("#toast");
-const wordbookCount = getElement<HTMLParagraphElement>("#wordbook-count");
 const dbInfo = getElement<HTMLElement>("#settings-db-info");
 
 let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
-let toastTimer: number | undefined;
-
-function showToast(message: string): void {
-  toast.textContent = message;
-  toast.classList.add("is-visible");
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    toast.classList.remove("is-visible");
-  }, 4000);
-}
 
 function renderConnectionStatus(): void {
   const status = getConnectionStatus(navigator.onLine);
@@ -91,19 +80,16 @@ activateTab(tabFromHash());
 async function initLocalDatabase(): Promise<void> {
   try {
     await openVocabDatabase();
-    const count = await countWordbooks();
-    wordbookCount.textContent =
-      count === 0 ? "本地数据库已就绪，暂无单词本。" : `本地数据库已就绪，共有 ${count} 个单词本。`;
     dbInfo.textContent = `${DB_NAME} · 版本 ${DB_VERSION}`;
   } catch (error) {
     console.error("Failed to initialize the local database", error);
-    wordbookCount.textContent = "本地数据库初始化失败，数据将无法保存。";
     dbInfo.textContent = "初始化失败";
     showToast("本地数据库初始化失败，请检查浏览器控制台");
   }
 }
 
 void initLocalDatabase();
+void initWordbooksPanel();
 
 /* ---------- Install / update ---------- */
 

@@ -34,6 +34,8 @@ export interface WordEntry {
   partOfSpeech: string;
   definitions: string[];
   examples: string[];
+  /** 用户自定义笔记。 */
+  note: string;
   mastery: Mastery;
   favorite: boolean;
   source: "manual" | "import";
