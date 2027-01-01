@@ -111,87 +111,106 @@
               <span id="enrich-status" class="enrich-status" role="status"></span>
             </div>
 
-            <div class="toolbar">
-              <label class="search-field">
-                <span class="visually-hidden">按单词或释义搜索</span>
-                <input
-                  id="entry-search"
-                  class="input"
-                  type="search"
-                  placeholder="搜索单词或释义…"
-                  autocomplete="off"
-                />
-              </label>
-              <label class="sort-field">
-                <span>排序</span>
-                <select id="entry-sort" class="input">
-                  <option value="headword">按字母</option>
-                  <option value="createdAt">按创建时间（最新优先）</option>
-                </select>
-              </label>
-            </div>
+            <div id="entry-list-view">
+              <div class="toolbar">
+                <label class="search-field">
+                  <span class="visually-hidden">按单词或释义搜索</span>
+                  <input
+                    id="entry-search"
+                    class="input"
+                    type="search"
+                    placeholder="搜索单词或释义…"
+                    autocomplete="off"
+                  />
+                </label>
+                <label class="sort-field">
+                  <span>排序</span>
+                  <select id="entry-sort" class="input">
+                    <option value="headword">按字母</option>
+                    <option value="createdAt">按创建时间（最新优先）</option>
+                  </select>
+                </label>
+              </div>
 
-            <div id="batch-bar" class="batch-bar" hidden>
-              <span id="batch-count">已选 0 个</span>
-              <button id="batch-delete-btn" class="button button-danger button-sm" type="button">
-                批量删除
-              </button>
-              <button id="batch-cancel-btn" class="button button-secondary button-sm" type="button">
-                取消选择
-              </button>
-            </div>
-
-            <div class="entry-list-head">
-              <label class="select-all">
-                <input id="select-all-entries" type="checkbox" />
-                <span>全选本页</span>
-              </label>
-              <label class="select-all">
-                <input id="favorite-only-toggle" type="checkbox" />
-                <span>仅看收藏</span>
-              </label>
-              <span class="entry-list-hint"
-                >可直接标记熟记/陌生、收藏，或联网补全词性、音标、释义与例句</span
-              >
-            </div>
-
-            <div id="entry-list" class="entry-list" aria-label="词条列表"></div>
-
-            <div id="entry-pagination" class="entry-pagination" hidden>
-              <label class="page-size-field">
-                <span>每页</span>
-                <select id="entry-page-size" class="input">
-                  <option value="10">10</option>
-                  <option value="20" selected>20</option>
-                  <option value="50">50</option>
-                  <option value="100">100</option>
-                </select>
-                <span>个</span>
-              </label>
-              <div class="pagination-controls">
-                <button
-                  id="entry-prev-page"
-                  class="button button-secondary button-sm"
-                  type="button"
-                >
-                  上一页
+              <div id="batch-bar" class="batch-bar" hidden>
+                <span id="batch-count">已选 0 个</span>
+                <button id="batch-delete-btn" class="button button-danger button-sm" type="button">
+                  批量删除
                 </button>
-                <nav id="entry-page-numbers" class="page-numbers" aria-label="词条分页"></nav>
                 <button
-                  id="entry-next-page"
+                  id="batch-cancel-btn"
                   class="button button-secondary button-sm"
                   type="button"
                 >
-                  下一页
+                  取消选择
                 </button>
               </div>
-              <span id="entry-page-info" class="entry-page-info" role="status"></span>
+
+              <div class="entry-list-head">
+                <label class="select-all">
+                  <input id="select-all-entries" type="checkbox" />
+                  <span>全选本页</span>
+                </label>
+                <label class="select-all">
+                  <input id="favorite-only-toggle" type="checkbox" />
+                  <span>仅看收藏</span>
+                </label>
+                <span class="entry-list-hint"
+                  >点击单词查看详细内容；可直接标记熟记/陌生、收藏，或联网补全词性、音标、释义与例句</span
+                >
+              </div>
+
+              <div id="entry-list" class="entry-list" aria-label="词条列表"></div>
+
+              <div id="entry-pagination" class="entry-pagination" hidden>
+                <label class="page-size-field">
+                  <span>每页</span>
+                  <select id="entry-page-size" class="input">
+                    <option value="10">10</option>
+                    <option value="20" selected>20</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                  </select>
+                  <span>个</span>
+                </label>
+                <div class="pagination-controls">
+                  <button
+                    id="entry-prev-page"
+                    class="button button-secondary button-sm"
+                    type="button"
+                  >
+                    上一页
+                  </button>
+                  <nav id="entry-page-numbers" class="page-numbers" aria-label="词条分页"></nav>
+                  <button
+                    id="entry-next-page"
+                    class="button button-secondary button-sm"
+                    type="button"
+                  >
+                    下一页
+                  </button>
+                </div>
+                <span id="entry-page-info" class="entry-page-info" role="status"></span>
+              </div>
+
+              <div id="entry-empty" class="empty-state" hidden>
+                <span class="feature-icon" aria-hidden="true">词</span>
+                <h2>这个单词本还是空的</h2>
+                <p>点击「新增单词」手工添加第一条，或使用下方导入区批量导入。</p>
+              </div>
             </div>
 
-            <div id="entry-empty" class="empty-state" hidden>
-              <span class="feature-icon" aria-hidden="true">词</span>
-              <h2>这个单词本还是空的</h2>
-              <p>点击「新增单词」手工添加第一条，或使用下方导入区批量导入。</p>
+            <div id="entry-detail" hidden>
+              <div class="detail-topbar">
+                <button
+                  id="entry-detail-back"
+                  class="button button-secondary button-sm"
+                  type="button"
+                >
+                  ← 返回列表
+                </button>
+              </div>
+              <article id="entry-detail-card" class="entry-detail-card"></article>
             </div>
           </section>
 
