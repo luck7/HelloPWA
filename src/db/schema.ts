@@ -6,7 +6,7 @@
  * instead of wiping existing stores, so user data survives upgrades.
  */
 export const DB_NAME = "easy-vocab";
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 export const STORE_NAMES = ["wordbooks", "entries", "importJobs", "dictCache"] as const;
 
@@ -63,6 +63,10 @@ export interface WordEntry {
   note: string;
   mastery: Mastery;
   favorite: boolean;
+  /** 累计被标记/复习次数（背单词轻量复习策略用）。 */
+  reviewCount: number;
+  /** 上次标记时间；从未标记时为 null。 */
+  lastReviewedAt: number | null;
   source: "manual" | "import";
   createdAt: number;
   updatedAt: number;

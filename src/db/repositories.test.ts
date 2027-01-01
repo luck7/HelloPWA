@@ -14,6 +14,8 @@ import {
   listEntriesByWordbook,
   listWordbooksWithStats,
   searchEntries,
+  setEntryFavorite,
+  setEntryMastery,
   updateEntry,
   updateWordbook,
 } from "./repositories";
@@ -215,5 +217,61 @@ describe("entry CRUD", () => {
     ]);
     const byCreated = await listEntriesByWordbook(book.id, "createdAt");
     expect(byCreated[0]?.headword).toBe("apple");
+  });
+});
+
+describe("mastery & favorite (M4)", () => {
+  it("setEntryMastery records review count and time, preserving content", async () => {
+    const book = await createWordbook("学习本");
+    const entry = await createEntry(book.id, {
+      headword: "apple",
+      senses: [{ partOfSpeech: "n.", phonetic: "", definitions: ["苹果"], examples: [] }],
+      note: "笔记",
+    });
+
+    const mastered = await setEntryMastery(entry.id, "mastered");
+    expect(mastered.mastery).toBe("mastered");
+    expect(mastered.reviewCount).toBe(1);
+    expect(typeof mastered.lastReviewedAt).toBe("number");
+    expect(mastered.senses[0]?.definitions).toEqual(["苹果"]);
+    expect(mastered.note).toBe("笔记");
+    expect(mastered.favorite).toBe(false);
+
+    const unknown = await setEntryMastery(entry.id, "unknown");
+    expect(unknown.mastery).toBe("unknown");
+    expect(unknown.reviewCount).toBe(2);
+  });
+
+  it("setEntryMastery updates the wordbook unmastered count", async () => {
+    const book = await createWordbook("学习本");
+    const entry = await createEntry(book.id, { headword: "apple" });
+    await createEntry(book.id, { headword: "banana" });
+
+    let [stats] = await listWordbooksWithStats();
+    expect(stats?.unmasteredCount).toBe(2);
+
+    await setEntryMastery(entry.id, "mastered");
+    [stats] = await listWordbooksWithStats();
+    expect(stats?.unmasteredCount).toBe(1);
+    expect(stats?.entryCount).toBe(2);
+  });
+
+  it("setEntryFavorite toggles independently of mastery", async () => {
+    const book = await createWordbook("学习本");
+    const entry = await createEntry(book.id, { headword: "apple" });
+    await setEntryMastery(entry.id, "unknown");
+
+    const favorited = await setEntryFavorite(entry.id, true);
+    expect(favorited.favorite).toBe(true);
+    expect(favorited.mastery).toBe("unknown");
+
+    const unfavorited = await setEntryFavorite(entry.id, false);
+    expect(unfavorited.favorite).toBe(false);
+    expect(unfavorited.mastery).toBe("unknown");
+  });
+
+  it("rejects marking a missing entry", async () => {
+    await expect(setEntryMastery("missing", "mastered")).rejects.toThrow("词条不存在");
+    await expect(setEntryFavorite("missing", true)).rejects.toThrow("词条不存在");
   });
 });

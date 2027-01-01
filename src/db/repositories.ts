@@ -18,7 +18,7 @@ import {
   getRecord,
   putRecord,
 } from "./database";
-import type { Sense, Wordbook, WordEntry } from "./schema";
+import type { Mastery, Sense, Wordbook, WordEntry } from "./schema";
 
 export type { EntrySortMode };
 
@@ -136,6 +136,8 @@ export function buildEntry(
     note: "",
     mastery: "new",
     favorite: false,
+    reviewCount: 0,
+    lastReviewedAt: null,
     source,
     createdAt: now,
     updatedAt: now,
@@ -232,6 +234,41 @@ export async function deleteEntry(id: string): Promise<void> {
 /** Delete several entries in one transaction (duplicates are ignored). */
 export async function deleteEntries(ids: readonly string[]): Promise<void> {
   await deleteEntriesByIds([...new Set(ids)]);
+}
+
+/**
+ * Set an entry's mastery （熟记/陌生/未学习） and record the review: bumps
+ * reviewCount and stamps lastReviewedAt. Favorite and content are untouched.
+ */
+export async function setEntryMastery(id: string, mastery: Mastery): Promise<WordEntry> {
+  const existing = await getEntry(id);
+  if (!existing) {
+    throw new Error("词条不存在");
+  }
+  const updated: WordEntry = {
+    ...existing,
+    mastery,
+    reviewCount: (existing.reviewCount ?? 0) + 1,
+    lastReviewedAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  await putRecord("entries", updated);
+  return updated;
+}
+
+/** Set (or toggle) an entry's independent favorite mark. */
+export async function setEntryFavorite(id: string, favorite: boolean): Promise<WordEntry> {
+  const existing = await getEntry(id);
+  if (!existing) {
+    throw new Error("词条不存在");
+  }
+  const updated: WordEntry = {
+    ...existing,
+    favorite,
+    updatedAt: Date.now(),
+  };
+  await putRecord("entries", updated);
+  return updated;
 }
 
 /**

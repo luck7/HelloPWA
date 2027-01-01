@@ -1,6 +1,7 @@
 import { registerSW } from "virtual:pwa-register";
 import { openVocabDatabase } from "./db/database";
 import { DB_NAME, DB_VERSION } from "./db/schema";
+import { initStudyPanel } from "./features/study";
 import { initWordbooksPanel } from "./features/wordbooks";
 import "./style.css";
 import { showToast } from "./ui/toast";
@@ -90,6 +91,7 @@ async function initLocalDatabase(): Promise<void> {
 
 void initLocalDatabase();
 void initWordbooksPanel();
+initStudyPanel();
 
 /* ---------- Install / update ---------- */
 

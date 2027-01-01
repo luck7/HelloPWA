@@ -5,6 +5,8 @@ import {
   deleteWordbook,
   listEntriesByWordbook,
   listWordbooksWithStats,
+  setEntryFavorite,
+  setEntryMastery,
   updateEntry,
   updateWordbook,
   type WordbookWithStats,
@@ -36,6 +38,15 @@ import { initImportPanel } from "./importPanel";
 
 /** localStorage key remembering which wordbook is currently open. */
 const CURRENT_BOOK_KEY = "easy-vocab:currentWordbookId";
+
+/** The currently open wordbook id remembered from the 单词本 panel (for 背单词 defaults). */
+export function getStoredCurrentWordbookId(): string | null {
+  try {
+    return window.localStorage.getItem(CURRENT_BOOK_KEY);
+  } catch {
+    return null;
+  }
+}
 
 const MASTERY_LABEL: Record<Mastery, string> = {
   new: "未学习",
@@ -102,6 +113,7 @@ export async function initWordbooksPanel(): Promise<void> {
   const entryList = getElement<HTMLElement>("#entry-list");
   const entryEmpty = getElement<HTMLElement>("#entry-empty");
   const selectAll = getElement<HTMLInputElement>("#select-all-entries");
+  const favoriteOnlyToggle = getElement<HTMLInputElement>("#favorite-only-toggle");
   const batchBar = getElement<HTMLElement>("#batch-bar");
   const batchCount = getElement<HTMLElement>("#batch-count");
 
@@ -139,6 +151,7 @@ export async function initWordbooksPanel(): Promise<void> {
   }
   let bookQuery = "";
   let query = "";
+  let favoriteOnly = false;
   let sort: EntrySortMode = "headword";
   const selectedIds = new Set<string>();
   let editingWordbookId: string | null = null;
@@ -162,7 +175,9 @@ export async function initWordbooksPanel(): Promise<void> {
   }
 
   function visibleEntries(): WordEntry[] {
-    const filtered = entriesCache.filter((entry) => entryMatchesQuery(entry, query));
+    const filtered = entriesCache.filter(
+      (entry) => entryMatchesQuery(entry, query) && (!favoriteOnly || entry.favorite),
+    );
     return sortEntries(filtered, sort);
   }
 
@@ -326,12 +341,16 @@ export async function initWordbooksPanel(): Promise<void> {
     const main = createElement("div", "entry-main");
     const head = createElement("div", "entry-head");
     head.append(createElement("span", "entry-word", entry.headword));
-    if (entry.favorite) {
-      const star = createElement("span", "fav-star", "★");
-      star.title = "已收藏";
-      star.setAttribute("aria-label", "已收藏");
-      head.append(star);
-    }
+    const favButton = makeButton(
+      entry.favorite ? "★" : "☆",
+      "fav-toggle-btn",
+      () => void toggleEntryFavorite(entry),
+    );
+    favButton.classList.toggle("is-favorite", entry.favorite);
+    favButton.title = entry.favorite ? "取消收藏" : "收藏";
+    favButton.setAttribute("aria-label", entry.favorite ? "取消收藏" : "收藏");
+    favButton.setAttribute("aria-pressed", String(entry.favorite));
+    head.append(favButton);
     const phonetic = primaryPhonetic(entry);
     if (phonetic) {
       head.append(createElement("span", "entry-phonetic", phonetic));
@@ -373,9 +392,31 @@ export async function initWordbooksPanel(): Promise<void> {
       row.append(zhBadge);
     }
 
-    const badge = createElement("span", "mastery-badge", MASTERY_LABEL[entry.mastery]);
-    badge.dataset.mastery = entry.mastery;
-    row.append(badge);
+    const masterySelect = createElement("select", "mastery-select");
+    masterySelect.setAttribute("aria-label", `「${entry.headword}」的熟记状态`);
+    masterySelect.title = "熟记状态";
+    for (const value of ["new", "mastered", "unknown"] as const) {
+      const option = createElement("option", undefined, MASTERY_LABEL[value]);
+      option.value = value;
+      masterySelect.append(option);
+    }
+    masterySelect.value = entry.mastery;
+    masterySelect.addEventListener("change", () => {
+      const value = masterySelect.value as Mastery;
+      if (value === entry.mastery) {
+        return;
+      }
+      void (async () => {
+        try {
+          await setEntryMastery(entry.id, value);
+          showToast(`「${entry.headword}」已标记为${MASTERY_LABEL[value]}`);
+        } catch (error) {
+          showToast(errorMessage(error));
+        }
+        await refresh();
+      })();
+    });
+    row.append(masterySelect);
 
     const actions = createElement("div", "row-actions");
     if (isEnrichable(entry)) {
@@ -783,6 +824,16 @@ export async function initWordbooksPanel(): Promise<void> {
     openDialog(entryDialog, headwordInput);
   }
 
+  async function toggleEntryFavorite(entry: WordEntry): Promise<void> {
+    try {
+      await setEntryFavorite(entry.id, !entry.favorite);
+    } catch (error) {
+      showToast(errorMessage(error));
+      return;
+    }
+    await refresh();
+  }
+
   async function removeEntry(entry: WordEntry): Promise<void> {
     const confirmed = await askConfirm(
       "删除词条",
@@ -893,6 +944,11 @@ export async function initWordbooksPanel(): Promise<void> {
       }
       await refresh();
     })();
+  });
+
+  favoriteOnlyToggle.addEventListener("change", () => {
+    favoriteOnly = favoriteOnlyToggle.checked;
+    renderEntries();
   });
 
   selectAll.addEventListener("change", () => {

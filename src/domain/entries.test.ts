@@ -27,6 +27,8 @@ function makeEntry(partial: Partial<WordEntry> = {}): WordEntry {
     note: "",
     mastery: "new",
     favorite: false,
+    reviewCount: 0,
+    lastReviewedAt: null,
     source: "manual",
     createdAt: 1000,
     updatedAt: 1000,

@@ -204,6 +204,32 @@ function runUpgrade(
     });
   }
 
+  if (oldVersion < 6 && targetVersion >= 6) {
+    // v6: WordEntry gains reviewCount / lastReviewedAt for the study queue;
+    // backfill defaults on existing entries.
+    steps.push((done) => {
+      const store = transaction.objectStore("entries");
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) {
+          done();
+          return;
+        }
+        const value = cursor.value as Record<string, unknown>;
+        if (typeof value.reviewCount !== "number") {
+          value.reviewCount = 0;
+        }
+        if (value.lastReviewedAt !== null && typeof value.lastReviewedAt !== "number") {
+          value.lastReviewedAt = null;
+        }
+        cursor.update(value);
+        cursor.continue();
+      };
+      request.onerror = () => done();
+    });
+  }
+
   const runNext = (index: number): void => {
     if (index < steps.length) {
       (steps[index] as UpgradeStep)(() => runNext(index + 1));
