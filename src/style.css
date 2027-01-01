@@ -1567,3 +1567,15 @@ textarea.input {
     justify-content: center;
   }
 }
+
+.system-badge {
+  color: var(--accent-dark);
+  background: rgba(20, 184, 166, 0.16);
+}
+
+@media (prefers-color-scheme: dark) {
+  .system-badge {
+    color: #5eead4;
+    background: rgba(20, 184, 166, 0.22);
+  }
+}

@@ -1,5 +1,5 @@
 import { listEntriesByWordbook } from "../db/repositories";
-import type { ImportSourceType } from "../db/schema";
+import type { ImportSourceType, SystemBookKind } from "../db/schema";
 import { buildImportPlan, type ImportPlan } from "../domain/import";
 import { parseImportText, type ParsedImportText } from "../domain/text";
 import { executeImport } from "../services/importer";
@@ -13,6 +13,8 @@ const MAX_INVALID_SHOWN = 50;
 export interface ImportTargetBook {
   id: string;
   name: string;
+  /** Set for built-in collection books （收藏 / 熟记 / 陌生）, which cannot be imported into. */
+  systemKind?: SystemBookKind;
 }
 
 export interface ImportPanelOptions {
@@ -89,7 +91,9 @@ export function initImportPanel(options: ImportPanelOptions): { syncTarget: () =
   function syncTarget(): void {
     const book = options.getCurrentBook();
     targetText.textContent = book
-      ? `导入到：${book.name}`
+      ? book.systemKind
+        ? `导入到：${book.name}（系统单词本，自动汇总，不可直接导入）`
+        : `导入到：${book.name}`
       : "导入到：未选择单词本（请先新建或打开一个单词本）";
     if (parsed && book?.id !== parsedBookId) {
       resetPreview();
@@ -166,6 +170,10 @@ export function initImportPanel(options: ImportPanelOptions): { syncTarget: () =
       showToast("请先新建或打开一个单词本，再导入文本");
       return;
     }
+    if (book.systemKind) {
+      showToast("系统单词本按收藏/熟记/陌生自动汇总，不能直接导入，请先打开一个普通单词本");
+      return;
+    }
 
     let text: string;
     if (!pasteArea.hidden && pasteText.value.trim()) {
@@ -205,7 +213,7 @@ export function initImportPanel(options: ImportPanelOptions): { syncTarget: () =
 
   async function handleConfirm(): Promise<void> {
     const book = options.getCurrentBook();
-    if (!book || !parsed || !plan || importing) {
+    if (!book || book.systemKind || !parsed || !plan || importing) {
       return;
     }
     importing = true;

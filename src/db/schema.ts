@@ -15,10 +15,20 @@ export type StoreName = (typeof STORE_NAMES)[number];
 /** 熟记程度：new = 尚未标记，mastered = 熟记，unknown = 陌生（待加强）。 */
 export type Mastery = "new" | "mastered" | "unknown";
 
+/**
+ *Built-in collection books auto-created on first launch. Their contents
+ * are computed from entry flags across all ordinary books (favorite →
+ * "favorite", mastery mastered/unknown → the matching book), they cannot
+ * be deleted, and entries cannot be added to them directly.
+ */
+export type SystemBookKind = "favorite" | "mastered" | "unknown";
+
 export interface Wordbook {
   id: string;
   name: string;
   description: string;
+  /** 系统单词本类型；普通单词本无此字段（旧数据同样视为普通本）。 */
+  systemKind?: SystemBookKind;
   createdAt: number;
   updatedAt: number;
 }

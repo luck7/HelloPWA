@@ -9,9 +9,11 @@ import {
   deleteEntries,
   deleteEntry,
   deleteWordbook,
+  ensureSystemWordbooks,
   getEntry,
   getWordbook,
   listEntriesByWordbook,
+  listEntriesForBook,
   listWordbooksWithStats,
   searchEntries,
   setEntryFavorite,
@@ -273,5 +275,76 @@ describe("mastery & favorite (M4)", () => {
   it("rejects marking a missing entry", async () => {
     await expect(setEntryMastery("missing", "mastered")).rejects.toThrow("词条不存在");
     await expect(setEntryFavorite("missing", true)).rejects.toThrow("词条不存在");
+  });
+});
+
+describe("system wordbooks （收藏 / 熟记 / 陌生）", () => {
+  it("creates the three default books exactly once", async () => {
+    const first = await ensureSystemWordbooks();
+    expect(first.map((book) => book.name).sort()).toEqual(["收藏", "熟记", "陌生"]);
+    expect(new Set(first.map((book) => book.systemKind))).toEqual(
+      new Set(["favorite", "mastered", "unknown"]),
+    );
+
+    const second = await ensureSystemWordbooks();
+    expect(second).toHaveLength(3);
+    expect(await countWordbooks()).toBe(3);
+  });
+
+  it("refuses to delete a system wordbook", async () => {
+    const [favoriteBook] = await ensureSystemWordbooks();
+    await expect(deleteWordbook(favoriteBook!.id)).rejects.toThrow("系统单词本不可删除");
+    expect(await getWordbook(favoriteBook!.id)).toBeDefined();
+  });
+
+  it("collects favorited / mastered / unknown entries across ordinary books", async () => {
+    const systems = await ensureSystemWordbooks();
+    const byKind = new Map(systems.map((book) => [book.systemKind, book]));
+    const real = await createWordbook("普通本");
+
+    const apple = await createEntry(real.id, { headword: "apple" });
+    await setEntryFavorite(apple.id, true);
+    const banana = await createEntry(real.id, { headword: "banana" });
+    await setEntryMastery(banana.id, "mastered");
+    const cherry = await createEntry(real.id, { headword: "cherry" });
+    await setEntryMastery(cherry.id, "unknown");
+    await createEntry(real.id, { headword: "date" });
+
+    const heads = async (kind: "favorite" | "mastered" | "unknown") =>
+      (await listEntriesForBook(byKind.get(kind)!)).map((entry) => entry.headword);
+    expect(await heads("favorite")).toEqual(["apple"]);
+    expect(await heads("mastered")).toEqual(["banana"]);
+    expect(await heads("unknown")).toEqual(["cherry"]);
+
+    // Unfavoriting removes the word from the collection again.
+    await setEntryFavorite(apple.id, false);
+    expect(await heads("favorite")).toEqual([]);
+  });
+
+  it("reports collection counts in wordbook stats", async () => {
+    await ensureSystemWordbooks();
+    const real = await createWordbook("统计本");
+    const favorite = await createEntry(real.id, { headword: "apple" });
+    await setEntryFavorite(favorite.id, true);
+    const mastered = await createEntry(real.id, { headword: "banana" });
+    await setEntryMastery(mastered.id, "mastered");
+    const unknown = await createEntry(real.id, { headword: "cherry" });
+    await setEntryMastery(unknown.id, "unknown");
+
+    const stats = await listWordbooksWithStats();
+    const systemStats = new Map(
+      stats
+        .filter((item) => item.wordbook.systemKind)
+        .map((item) => [item.wordbook.systemKind, item]),
+    );
+    expect(systemStats.get("favorite")?.entryCount).toBe(1);
+    expect(systemStats.get("favorite")?.unmasteredCount).toBe(1);
+    expect(systemStats.get("mastered")?.entryCount).toBe(1);
+    expect(systemStats.get("mastered")?.unmasteredCount).toBe(0);
+    expect(systemStats.get("unknown")?.entryCount).toBe(1);
+    expect(systemStats.get("unknown")?.unmasteredCount).toBe(1);
+    // The ordinary book keeps its own stored-book counts.
+    const realStats = stats.find((item) => item.wordbook.id === real.id);
+    expect(realStats?.entryCount).toBe(3);
   });
 });

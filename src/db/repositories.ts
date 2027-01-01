@@ -18,14 +18,18 @@ import {
   getRecord,
   putRecord,
 } from "./database";
-import type { Mastery, Sense, Wordbook, WordEntry } from "./schema";
+import type { Mastery, Sense, SystemBookKind, Wordbook, WordEntry } from "./schema";
 
 export type { EntrySortMode };
 
 /* ------------------------------ Wordbooks ------------------------------ */
 
 /** Create and store a new (empty) wordbook. Throws when the name is blank. */
-export async function createWordbook(name: string, description = ""): Promise<Wordbook> {
+export async function createWordbook(
+  name: string,
+  description = "",
+  systemKind?: SystemBookKind,
+): Promise<Wordbook> {
   const trimmedName = collapseWhitespace(name);
   if (!trimmedName) {
     throw new Error("单词本名称不能为空");
@@ -35,6 +39,7 @@ export async function createWordbook(name: string, description = ""): Promise<Wo
     id: createId(),
     name: trimmedName,
     description: description.trim(),
+    ...(systemKind ? { systemKind } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -71,6 +76,58 @@ export async function updateWordbook(
   return updated;
 }
 
+/** The three built-in collection books, created by {@link ensureSystemWordbooks}. */
+export const SYSTEM_BOOK_DEFINITIONS: ReadonlyArray<{
+  kind: SystemBookKind;
+  name: string;
+  description: string;
+}> = [
+  { kind: "favorite", name: "收藏", description: "自动汇总已被收藏的单词（系统单词本，不可删除）" },
+  {
+    kind: "mastered",
+    name: "熟记",
+    description: "自动汇总已标记为「熟记」的单词（系统单词本，不可删除）",
+  },
+  {
+    kind: "unknown",
+    name: "陌生",
+    description: "自动汇总已标记为「陌生」的单词（系统单词本，不可删除）",
+  },
+];
+
+/** Whether a wordbook is one of the built-in collection books. */
+export function isSystemWordbook(book: Pick<Wordbook, "systemKind">): boolean {
+  return book.systemKind !== undefined;
+}
+
+/**
+ * Create any missing built-in collection books （收藏 / 熟记 / 陌生）.
+ * Idempotent: existing system books are kept as-is (matched by kind, so
+ * renaming them does not recreate duplicates). Returns all system books.
+ */
+export async function ensureSystemWordbooks(): Promise<Wordbook[]> {
+  const existing = await listWordbooks();
+  for (const definition of SYSTEM_BOOK_DEFINITIONS) {
+    if (!existing.some((book) => book.systemKind === definition.kind)) {
+      await createWordbook(definition.name, definition.description, definition.kind);
+    }
+  }
+  const all = await listWordbooks();
+  return all.filter((book) => book.systemKind !== undefined);
+}
+
+/** Whether an entry belongs to the collection of the given kind. */
+export function entryMatchesSystemBook(entry: WordEntry, kind: SystemBookKind): boolean {
+  switch (kind) {
+    case "favorite":
+      return entry.favorite;
+    case "mastered":
+      return entry.mastery === "mastered";
+    case "unknown":
+      return entry.mastery === "unknown";
+  }
+}
+
 /** List all wordbooks, oldest first. */
 export async function listWordbooks(): Promise<Wordbook[]> {
   const wordbooks = await getAllRecords("wordbooks");
@@ -82,8 +139,12 @@ export async function countWordbooks(): Promise<number> {
   return countRecords("wordbooks");
 }
 
-/** Delete a wordbook together with all of its entries (no orphans). */
+/** Delete a wordbook together with all of its entries (no orphans). System books cannot be deleted. */
 export async function deleteWordbook(id: string): Promise<void> {
+  const existing = await getWordbook(id);
+  if (existing?.systemKind) {
+    throw new Error("系统单词本不可删除");
+  }
   await deleteWordbookWithEntries(id);
 }
 
@@ -103,10 +164,19 @@ export async function listWordbooksWithStats(): Promise<WordbookWithStats[]> {
       byWordbook.set(entry.wordbookId, [entry]);
     }
   }
-  return wordbooks.map((wordbook) => ({
-    wordbook,
-    ...summarizeEntries(byWordbook.get(wordbook.id) ?? []),
-  }));
+  const ordinaryIds = new Set(wordbooks.filter((book) => !book.systemKind).map((book) => book.id));
+  return wordbooks.map((wordbook) => {
+    if (!wordbook.systemKind) {
+      return { wordbook, ...summarizeEntries(byWordbook.get(wordbook.id) ?? []) };
+    }
+    // Collection book: count matching entries from ordinary books only.
+    const collected = entries.filter(
+      (entry) =>
+        ordinaryIds.has(entry.wordbookId) &&
+        entryMatchesSystemBook(entry, wordbook.systemKind as SystemBookKind),
+    );
+    return { wordbook, ...summarizeEntries(collected) };
+  });
 }
 
 /* ------------------------------- Entries ------------------------------- */
@@ -281,6 +351,28 @@ export async function listEntriesByWordbook(
 ): Promise<WordEntry[]> {
   const entries = await getAllByIndex("entries", "by-wordbookId", wordbookId);
   return sortEntries(entries, sort);
+}
+
+/**
+ * Entries to show for a wordbook: its own entries for ordinary books, or
+ * the cross-book collection （收藏 / 熟记 / 陌生） for system books.
+ */
+export async function listEntriesForBook(
+  book: Pick<Wordbook, "id" | "systemKind">,
+  sort: EntrySortMode = "headword",
+): Promise<WordEntry[]> {
+  if (!book.systemKind) {
+    return listEntriesByWordbook(book.id, sort);
+  }
+  const kind = book.systemKind;
+  const [wordbooks, entries] = await Promise.all([listWordbooks(), getAllRecords("entries")]);
+  const ordinaryIds = new Set(wordbooks.filter((item) => !item.systemKind).map((item) => item.id));
+  return sortEntries(
+    entries.filter(
+      (entry) => ordinaryIds.has(entry.wordbookId) && entryMatchesSystemBook(entry, kind),
+    ),
+    sort,
+  );
 }
 
 /** Search entries of one wordbook by headword or definition text. */

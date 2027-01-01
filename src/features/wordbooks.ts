@@ -3,7 +3,7 @@ import {
   deleteEntries,
   deleteEntry,
   deleteWordbook,
-  listEntriesByWordbook,
+  listEntriesForBook,
   listWordbooksWithStats,
   setEntryFavorite,
   setEntryMastery,
@@ -130,6 +130,7 @@ export async function initWordbooksPanel(): Promise<void> {
   const batchBar = getElement<HTMLElement>("#batch-bar");
   const batchCount = getElement<HTMLElement>("#batch-count");
 
+  const newEntryBtn = getElement<HTMLButtonElement>("#new-entry-btn");
   const wordbookDialog = getElement<HTMLDialogElement>("#wordbook-dialog");
   const wordbookForm = getElement<HTMLFormElement>("#wordbook-form");
   const wordbookDialogTitle = getElement<HTMLElement>("#wordbook-dialog-title");
@@ -211,7 +212,13 @@ export async function initWordbooksPanel(): Promise<void> {
   const importPanel = initImportPanel({
     getCurrentBook: () => {
       const current = currentBook();
-      return current ? { id: current.wordbook.id, name: current.wordbook.name } : null;
+      return current
+        ? {
+            id: current.wordbook.id,
+            name: current.wordbook.name,
+            systemKind: current.wordbook.systemKind,
+          }
+        : null;
     },
     onImported: () => refresh(),
   });
@@ -269,6 +276,9 @@ export async function initWordbooksPanel(): Promise<void> {
       if (isCurrent) {
         top.append(createElement("span", "current-badge", "当前"));
       }
+      if (wordbook.systemKind) {
+        top.append(createElement("span", "current-badge system-badge", "系统"));
+      }
       card.append(top);
 
       card.append(
@@ -285,12 +295,21 @@ export async function initWordbooksPanel(): Promise<void> {
         () => void openWordbook(wordbook.id),
       );
       openButton.disabled = isCurrent;
+      const deleteButton = makeButton(
+        "删除",
+        "button button-danger button-sm",
+        () => void removeWordbook(item),
+      );
+      if (wordbook.systemKind) {
+        deleteButton.disabled = true;
+        deleteButton.title = "系统单词本不可删除";
+      }
       actions.append(
         openButton,
         makeButton("重命名", "button button-secondary button-sm", () =>
           openWordbookDialog(wordbook),
         ),
-        makeButton("删除", "button button-danger button-sm", () => void removeWordbook(item)),
+        deleteButton,
       );
       card.append(actions);
       wordbookList.append(card);
@@ -514,6 +533,11 @@ export async function initWordbooksPanel(): Promise<void> {
       return;
     }
     currentBookName.textContent = current.wordbook.name;
+    const isSystemBook = current.wordbook.systemKind !== undefined;
+    newEntryBtn.disabled = isSystemBook;
+    newEntryBtn.title = isSystemBook
+      ? "收藏 / 熟记 / 陌生为系统单词本，内容按标记自动汇总，请切换到普通单词本新增"
+      : "";
     const desc = current.wordbook.description ? ` · ${current.wordbook.description}` : "";
     currentBookMeta.textContent = `共 ${current.entryCount} 个词条 · 未熟记 ${current.unmasteredCount} · 熟记 ${current.entryCount - current.unmasteredCount}${desc}`;
     renderEnrichBar();
@@ -694,13 +718,15 @@ export async function initWordbooksPanel(): Promise<void> {
     try {
       books = await listWordbooksWithStats();
       if (!books.some((item) => item.wordbook.id === currentId)) {
-        currentId = books[0]?.wordbook.id ?? null;
+        // Default to an ordinary book; system books are opened explicitly.
+        currentId = books.find((item) => !item.wordbook.systemKind)?.wordbook.id ?? null;
         selectedIds.clear();
         currentPage = 1;
         revealEntryId = null;
         persistCurrent();
       }
-      entriesCache = currentId ? await listEntriesByWordbook(currentId) : [];
+      const current = currentBook();
+      entriesCache = current ? await listEntriesForBook(current.wordbook) : [];
       const entryIds = new Set(entriesCache.map((entry) => entry.id));
       for (const id of [...selectedIds]) {
         if (!entryIds.has(id)) {
@@ -968,6 +994,10 @@ export async function initWordbooksPanel(): Promise<void> {
     void (async () => {
       if (!currentId) {
         showToast("请先选择单词本");
+        return;
+      }
+      if (currentBook()?.wordbook.systemKind) {
+        showToast("系统单词本按标记自动汇总，请切换到普通单词本新增");
         return;
       }
       const input = {

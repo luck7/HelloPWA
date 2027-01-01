@@ -1,5 +1,6 @@
 import { registerSW } from "virtual:pwa-register";
 import { openVocabDatabase } from "./db/database";
+import { ensureSystemWordbooks } from "./db/repositories";
 import { DB_NAME, DB_VERSION } from "./db/schema";
 import { initStudyPanel } from "./features/study";
 import { initWordbooksPanel } from "./features/wordbooks";
@@ -90,8 +91,15 @@ async function initLocalDatabase(): Promise<void> {
 }
 
 void initLocalDatabase();
-void initWordbooksPanel();
-initStudyPanel();
+void (async () => {
+  try {
+    await ensureSystemWordbooks();
+  } catch (error) {
+    console.error("Failed to create system wordbooks", error);
+  }
+  void initWordbooksPanel();
+  initStudyPanel();
+})();
 
 /* ---------- Install / update ---------- */
 

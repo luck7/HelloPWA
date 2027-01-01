@@ -1,5 +1,5 @@
 import {
-  listEntriesByWordbook,
+  listEntriesForBook,
   listWordbooksWithStats,
   setEntryFavorite,
   setEntryMastery,
@@ -187,7 +187,11 @@ export function initStudyPanel(): void {
       setupHint.textContent = "本地数据库加载失败。";
       return;
     }
-    books = stats.map((item) => ({ id: item.wordbook.id, name: item.wordbook.name }));
+    books = stats.map((item) => ({
+      id: item.wordbook.id,
+      name: item.wordbook.name,
+      systemKind: item.wordbook.systemKind,
+    }));
 
     const saved = loadSavedSession();
     const preferredId = saved?.bookId ?? getStoredCurrentWordbookId();
@@ -215,7 +219,11 @@ export function initStudyPanel(): void {
     let entries: WordEntry[] = [];
     if (bookId) {
       try {
-        entries = await listEntriesByWordbook(bookId);
+        entries = await listEntriesForBook(
+          books.find((book) => book.id === bookId) ?? {
+            id: bookId,
+          },
+        );
       } catch (error) {
         console.error("Failed to load entries for study filters", error);
       }
@@ -447,7 +455,11 @@ export function initStudyPanel(): void {
   ): Promise<void> {
     let entries: WordEntry[];
     try {
-      entries = await listEntriesByWordbook(bookId);
+      entries = await listEntriesForBook(
+        books.find((book) => book.id === bookId) ?? {
+          id: bookId,
+        },
+      );
     } catch (error) {
       console.error("Failed to load study entries", error);
       showToast("加载单词失败，请稍后重试");
