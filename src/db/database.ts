@@ -69,7 +69,30 @@ function runUpgrade(db: IDBDatabase, oldVersion: number, transaction: IDBTransac
       cursor.continue();
     };
   }
-  // Future versions: `if (oldVersion < 3) { ... }` etc.
+  if (oldVersion < 3) {
+    // v3: ImportJob gains sourceType / overwritten / invalidCount; backfill.
+    const jobsStore = transaction.objectStore("importJobs");
+    const jobCursorRequest = jobsStore.openCursor();
+    jobCursorRequest.onsuccess = () => {
+      const cursor = jobCursorRequest.result;
+      if (!cursor) {
+        return;
+      }
+      const value = cursor.value as Record<string, unknown>;
+      if (typeof value.sourceType !== "string") {
+        value.sourceType = "file";
+      }
+      if (typeof value.overwritten !== "number") {
+        value.overwritten = 0;
+      }
+      if (typeof value.invalidCount !== "number") {
+        value.invalidCount = 0;
+      }
+      cursor.update(value);
+      cursor.continue();
+    };
+  }
+  // Future versions: `if (oldVersion < 4) { ... }` etc.
 }
 
 /** Open (and cache) the vocabulary database, creating stores on first run. */
@@ -184,6 +207,19 @@ export async function deleteEntriesByIds(entryIds: readonly string[]): Promise<v
     const store = getStore("entries");
     for (const id of entryIds) {
       store.delete(id);
+    }
+  });
+}
+
+/** Insert/replace many entries inside a single transaction (import batches). */
+export async function putEntriesBatch(entries: readonly WordEntry[]): Promise<void> {
+  if (entries.length === 0) {
+    return;
+  }
+  await withStores(["entries"], "readwrite", (getStore) => {
+    const store = getStore("entries");
+    for (const entry of entries) {
+      store.put(entry);
     }
   });
 }

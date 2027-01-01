@@ -154,4 +154,47 @@ describe("schema upgrade", () => {
     await closeVocabDatabase({ name, version: 2 });
     await deleteVocabDatabase(name);
   });
+
+  it("backfills the v3 import job fields", async () => {
+    const name = "easy-vocab-job-test";
+
+    const dbV2 = await openVocabDatabase({ name, version: 2 });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = dbV2.transaction("importJobs", "readwrite");
+      transaction.objectStore("importJobs").put({
+        id: "job-1",
+        wordbookId: "book-1",
+        fileName: "words.txt",
+        total: 3,
+        imported: 3,
+        skipped: 0,
+        status: "done",
+        errorMessage: "",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    await closeVocabDatabase({ name, version: 2 });
+
+    const dbV3 = await openVocabDatabase({ name, version: 3 });
+    const record = (await new Promise<unknown>((resolve, reject) => {
+      const request = dbV3
+        .transaction("importJobs", "readonly")
+        .objectStore("importJobs")
+        .get("job-1");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    })) as Record<string, unknown>;
+    expect(record).toMatchObject({
+      sourceType: "file",
+      overwritten: 0,
+      invalidCount: 0,
+      imported: 3,
+    });
+
+    await closeVocabDatabase({ name, version: 3 });
+    await deleteVocabDatabase(name);
+  });
 });
