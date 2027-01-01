@@ -24,6 +24,7 @@ import {
   splitLines,
   type EntrySortMode,
 } from "../domain/entries";
+import { pageNumbers, paginate, type PagedResult } from "../domain/paging";
 import { normalizeHeadword } from "../domain/text";
 import {
   enrichEntries,
@@ -37,6 +38,13 @@ import { initImportPanel } from "./importPanel";
 
 /** localStorage key remembering which wordbook is currently open. */
 const CURRENT_BOOK_KEY = "easy-vocab:currentWordbookId";
+
+/** localStorage key remembering the chosen entry-list page size. */
+const ENTRY_PAGE_SIZE_KEY = "easy-vocab:entryPageSize";
+
+/** Page-size choices offered above the entry list pager. */
+const ENTRY_PAGE_SIZE_OPTIONS: readonly number[] = [10, 20, 50, 100];
+const DEFAULT_ENTRY_PAGE_SIZE = 20;
 
 /** The currently open wordbook id remembered from the 单词本 panel (for 背单词 defaults). */
 export function getStoredCurrentWordbookId(): string | null {
@@ -111,6 +119,12 @@ export async function initWordbooksPanel(): Promise<void> {
   const entrySort = getElement<HTMLSelectElement>("#entry-sort");
   const entryList = getElement<HTMLElement>("#entry-list");
   const entryEmpty = getElement<HTMLElement>("#entry-empty");
+  const entryPagination = getElement<HTMLElement>("#entry-pagination");
+  const entryPageSizeSelect = getElement<HTMLSelectElement>("#entry-page-size");
+  const entryPrevPageBtn = getElement<HTMLButtonElement>("#entry-prev-page");
+  const entryNextPageBtn = getElement<HTMLButtonElement>("#entry-next-page");
+  const entryPageNumbers = getElement<HTMLElement>("#entry-page-numbers");
+  const entryPageInfo = getElement<HTMLElement>("#entry-page-info");
   const selectAll = getElement<HTMLInputElement>("#select-all-entries");
   const favoriteOnlyToggle = getElement<HTMLInputElement>("#favorite-only-toggle");
   const batchBar = getElement<HTMLElement>("#batch-bar");
@@ -151,10 +165,25 @@ export async function initWordbooksPanel(): Promise<void> {
   let query = "";
   let favoriteOnly = false;
   let sort: EntrySortMode = "headword";
+  let pageSize = loadEntryPageSize();
+  let currentPage = 1;
+  /** Entry to jump to on the next render (just created/edited), if visible. */
+  let revealEntryId: string | null = null;
+  /** Rows on the page currently rendered (drives 全选本页). */
+  let currentPageEntries: WordEntry[] = [];
   const selectedIds = new Set<string>();
   let editingWordbookId: string | null = null;
   let editingEntryId: string | null = null;
   let confirmResolver: ((confirmed: boolean) => void) | null = null;
+
+  function loadEntryPageSize(): number {
+    try {
+      const stored = Number(window.localStorage.getItem(ENTRY_PAGE_SIZE_KEY));
+      return ENTRY_PAGE_SIZE_OPTIONS.includes(stored) ? stored : DEFAULT_ENTRY_PAGE_SIZE;
+    } catch {
+      return DEFAULT_ENTRY_PAGE_SIZE;
+    }
+  }
 
   function persistCurrent(): void {
     try {
@@ -286,9 +315,19 @@ export async function initWordbooksPanel(): Promise<void> {
 
   function renderEntries(): void {
     const visible = visibleEntries();
+    if (revealEntryId) {
+      const index = visible.findIndex((entry) => entry.id === revealEntryId);
+      if (index >= 0) {
+        currentPage = Math.floor(index / pageSize) + 1;
+      }
+      revealEntryId = null;
+    }
+    const paged = paginate(visible, currentPage, pageSize);
+    currentPage = paged.page;
+    currentPageEntries = paged.items;
 
     entryList.replaceChildren();
-    for (const entry of visible) {
+    for (const entry of paged.items) {
       entryList.append(renderEntryRow(entry));
     }
 
@@ -308,12 +347,50 @@ export async function initWordbooksPanel(): Promise<void> {
       }
     }
 
-    // Batch bar + select-all state.
+    // Batch bar + select-all state (select-all covers the current page only).
     batchBar.hidden = selectedIds.size === 0;
     batchCount.textContent = `已选 ${selectedIds.size} 个`;
-    const selectedVisible = visible.filter((entry) => selectedIds.has(entry.id)).length;
-    selectAll.checked = visible.length > 0 && selectedVisible === visible.length;
-    selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+    const selectedOnPage = paged.items.filter((entry) => selectedIds.has(entry.id)).length;
+    selectAll.checked = paged.items.length > 0 && selectedOnPage === paged.items.length;
+    selectAll.indeterminate = selectedOnPage > 0 && selectedOnPage < paged.items.length;
+
+    renderPagination(paged);
+  }
+
+  function goToEntryPage(page: number): void {
+    currentPage = page;
+    renderEntries();
+    entryList.scrollIntoView({ block: "start" });
+  }
+
+  function renderPagination(paged: PagedResult<WordEntry>): void {
+    const hasItems = paged.totalItems > 0;
+    entryPagination.hidden = !hasItems;
+    entryPageNumbers.replaceChildren();
+    if (!hasItems) {
+      entryPageInfo.textContent = "";
+      return;
+    }
+    entryPrevPageBtn.disabled = paged.page <= 1;
+    entryNextPageBtn.disabled = paged.page >= paged.totalPages;
+    entryPageInfo.textContent = `第 ${paged.page} / ${paged.totalPages} 页 · 共 ${paged.totalItems} 个词条`;
+    for (const item of pageNumbers(paged.page, paged.totalPages)) {
+      if (item === "ellipsis") {
+        entryPageNumbers.append(createElement("span", "page-ellipsis", "…"));
+        continue;
+      }
+      const button = makeButton(
+        String(item),
+        `button button-secondary button-sm page-number-btn${item === paged.page ? " is-current" : ""}`,
+        () => goToEntryPage(item),
+      );
+      button.setAttribute("aria-label", `第 ${item} 页`);
+      if (item === paged.page) {
+        button.setAttribute("aria-current", "page");
+        button.disabled = true;
+      }
+      entryPageNumbers.append(button);
+    }
   }
 
   function renderEntryRow(entry: WordEntry): HTMLElement {
@@ -619,6 +696,8 @@ export async function initWordbooksPanel(): Promise<void> {
       if (!books.some((item) => item.wordbook.id === currentId)) {
         currentId = books[0]?.wordbook.id ?? null;
         selectedIds.clear();
+        currentPage = 1;
+        revealEntryId = null;
         persistCurrent();
       }
       entriesCache = currentId ? await listEntriesByWordbook(currentId) : [];
@@ -645,6 +724,8 @@ export async function initWordbooksPanel(): Promise<void> {
     selectedIds.clear();
     query = "";
     entrySearch.value = "";
+    currentPage = 1;
+    revealEntryId = null;
     persistCurrent();
     await refresh();
     showToast("已切换单词本");
@@ -843,6 +924,8 @@ export async function initWordbooksPanel(): Promise<void> {
             return createWordbook(wordbookNameInput.value, wordbookDescriptionInput.value);
           })();
           currentId = created.id;
+          currentPage = 1;
+          revealEntryId = null;
           persistCurrent();
           showToast(`已新建单词本「${created.name}」`);
         }
@@ -869,10 +952,12 @@ export async function initWordbooksPanel(): Promise<void> {
   window.addEventListener("offline", renderEnrichBar);
   entrySearch.addEventListener("input", () => {
     query = entrySearch.value;
+    currentPage = 1;
     renderEntries();
   });
   entrySort.addEventListener("change", () => {
     sort = (entrySort.value as EntrySortMode) || "headword";
+    currentPage = 1;
     renderEntries();
   });
   getElement<HTMLButtonElement>("#entry-cancel").addEventListener("click", () =>
@@ -893,9 +978,18 @@ export async function initWordbooksPanel(): Promise<void> {
       try {
         if (editingEntryId) {
           await updateEntry(editingEntryId, input);
+          revealEntryId = editingEntryId;
           showToast("词条已更新");
         } else {
-          await createEntry(currentId, input);
+          const created = await createEntry(currentId, input);
+          // Make the new entry visible wherever sorting placed it: clear
+          // filters that could hide it and jump to its page on render.
+          query = "";
+          entrySearch.value = "";
+          favoriteOnly = false;
+          favoriteOnlyToggle.checked = false;
+          revealEntryId = created.id;
+          currentPage = 1;
           showToast(`已添加「${input.headword.trim()}」`);
         }
         entryDialog.close();
@@ -909,11 +1003,12 @@ export async function initWordbooksPanel(): Promise<void> {
 
   favoriteOnlyToggle.addEventListener("change", () => {
     favoriteOnly = favoriteOnlyToggle.checked;
+    currentPage = 1;
     renderEntries();
   });
 
   selectAll.addEventListener("change", () => {
-    for (const entry of visibleEntries()) {
+    for (const entry of currentPageEntries) {
       if (selectAll.checked) {
         selectedIds.add(entry.id);
       } else {
@@ -947,6 +1042,22 @@ export async function initWordbooksPanel(): Promise<void> {
       await refresh();
     })();
   });
+
+  entryPageSizeSelect.value = String(pageSize);
+  entryPageSizeSelect.addEventListener("change", () => {
+    const nextSize = Number(entryPageSizeSelect.value) || DEFAULT_ENTRY_PAGE_SIZE;
+    const firstIndex = (currentPage - 1) * pageSize;
+    pageSize = nextSize;
+    currentPage = Math.floor(firstIndex / pageSize) + 1;
+    try {
+      window.localStorage.setItem(ENTRY_PAGE_SIZE_KEY, String(pageSize));
+    } catch {
+      // Page size preference is best-effort.
+    }
+    renderEntries();
+  });
+  entryPrevPageBtn.addEventListener("click", () => goToEntryPage(currentPage - 1));
+  entryNextPageBtn.addEventListener("click", () => goToEntryPage(currentPage + 1));
 
   getElement<HTMLButtonElement>("#batch-cancel-btn").addEventListener("click", () => {
     selectedIds.clear();

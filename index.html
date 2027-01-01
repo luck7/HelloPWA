@@ -157,6 +157,37 @@
 
             <div id="entry-list" class="entry-list" aria-label="词条列表"></div>
 
+            <div id="entry-pagination" class="entry-pagination" hidden>
+              <label class="page-size-field">
+                <span>每页</span>
+                <select id="entry-page-size" class="input">
+                  <option value="10">10</option>
+                  <option value="20" selected>20</option>
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                </select>
+                <span>个</span>
+              </label>
+              <div class="pagination-controls">
+                <button
+                  id="entry-prev-page"
+                  class="button button-secondary button-sm"
+                  type="button"
+                >
+                  上一页
+                </button>
+                <nav id="entry-page-numbers" class="page-numbers" aria-label="词条分页"></nav>
+                <button
+                  id="entry-next-page"
+                  class="button button-secondary button-sm"
+                  type="button"
+                >
+                  下一页
+                </button>
+              </div>
+              <span id="entry-page-info" class="entry-page-info" role="status"></span>
+            </div>
+
             <div id="entry-empty" class="empty-state" hidden>
               <span class="feature-icon" aria-hidden="true">词</span>
               <h2>这个单词本还是空的</h2>

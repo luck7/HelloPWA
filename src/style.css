@@ -1499,3 +1499,75 @@ textarea.input {
     padding: 32px 18px;
   }
 }
+
+/* ---------- Entry list pagination ---------- */
+
+.entry-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 20px;
+}
+
+.page-size-field {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.page-size-field .input {
+  width: auto;
+  min-height: 38px;
+  padding: 6px 10px;
+}
+
+.pagination-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.page-numbers {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.page-number-btn {
+  min-width: 38px;
+  padding-inline: 10px;
+}
+
+.page-number-btn.is-current {
+  color: white;
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.page-number-btn.is-current:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.page-ellipsis {
+  padding: 0 2px;
+  color: var(--muted);
+}
+
+.entry-page-info {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+@media (max-width: 640px) {
+  .entry-pagination {
+    justify-content: center;
+  }
+}
