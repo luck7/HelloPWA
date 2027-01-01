@@ -140,7 +140,97 @@
             <div id="entry-empty" class="empty-state" hidden>
               <span class="feature-icon" aria-hidden="true">词</span>
               <h2>这个单词本还是空的</h2>
-              <p>点击「新增单词」手工添加第一条，或在 M2 阶段通过文本文件/剪贴板批量导入。</p>
+              <p>点击「新增单词」手工添加第一条，或使用下方导入区批量导入。</p>
+            </div>
+          </section>
+
+          <section class="import-section" aria-labelledby="import-heading">
+            <div class="section-head">
+              <div>
+                <p class="eyebrow">IMPORT</p>
+                <h2 id="import-heading">导入文本单词</h2>
+                <p id="import-target" class="db-status">导入到：未选择单词本</p>
+              </div>
+            </div>
+            <p class="import-hint">
+              每行一个单词或词组（保留词组中的空格）。支持选择本地文本文件（.txt/.csv
+              等）、粘贴文本，或将文件拖到下方区域；导入前可预览并确认。
+            </p>
+
+            <div class="import-actions-flex">
+              <button id="import-file-btn" class="button button-secondary" type="button">
+                选择文本文件
+              </button>
+              <input
+                id="import-file-input"
+                type="file"
+                accept=".txt,.csv,.md,text/plain,text/csv"
+                hidden
+              />
+              <button
+                id="import-paste-btn"
+                class="button button-secondary"
+                type="button"
+                aria-expanded="false"
+                aria-controls="import-paste-area"
+              >
+                粘贴文本
+              </button>
+              <span id="import-source-info" class="import-source-info"></span>
+            </div>
+
+            <div id="import-dropzone" class="import-dropzone">
+              将文本文件拖到这里（每行一个单词或词组）
+            </div>
+
+            <div id="import-paste-area" hidden>
+              <label class="visually-hidden" for="import-text">粘贴单词文本，每行一个</label>
+              <textarea
+                id="import-text"
+                class="input"
+                rows="8"
+                placeholder="每行一个单词或词组，例如：&#10;apple&#10;take off&#10;ice cream"
+              ></textarea>
+            </div>
+
+            <div class="import-actions-flex">
+              <button id="import-parse-btn" class="button button-primary" type="button">
+                解析预览
+              </button>
+              <button id="import-clear-btn" class="button button-secondary" type="button">
+                清空
+              </button>
+            </div>
+
+            <div id="import-preview" class="import-preview" hidden>
+              <h3>导入预览</h3>
+              <ul id="import-stats" class="import-stats"></ul>
+              <div id="import-invalid-wrap" hidden>
+                <h4>无效行（不会导入）</h4>
+                <ul id="import-invalid-list" class="import-invalid-list"></ul>
+              </div>
+              <label class="overwrite-toggle">
+                <input id="import-overwrite" type="checkbox" />
+                <span>覆盖已有词条（以导入拼写更新词头，保留已有释义、熟记状态等信息）</span>
+              </label>
+              <div id="import-progress-wrap" class="import-progress-wrap" hidden>
+                <progress id="import-progress" max="1" value="0"></progress>
+                <span id="import-progress-text">正在导入…</span>
+              </div>
+              <p id="import-result" class="import-result" role="status"></p>
+              <div class="dialog-actions import-confirm-row">
+                <button id="import-cancel-btn" class="button button-secondary" type="button">
+                  取消
+                </button>
+                <button
+                  id="import-confirm-btn"
+                  class="button button-primary"
+                  type="button"
+                  disabled
+                >
+                  确认导入
+                </button>
+              </div>
             </div>
           </section>
         </section>

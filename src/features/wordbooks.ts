@@ -13,6 +13,7 @@ import type { Mastery, Wordbook, WordEntry } from "../db/schema";
 import { entryMatchesQuery, sortEntries, splitLines, type EntrySortMode } from "../domain/entries";
 import { normalizeHeadword } from "../domain/text";
 import { showToast } from "../ui/toast";
+import { initImportPanel } from "./importPanel";
 
 /** localStorage key remembering which wordbook is currently open. */
 const CURRENT_BOOK_KEY = "easy-vocab:currentWordbookId";
@@ -138,6 +139,14 @@ export async function initWordbooksPanel(): Promise<void> {
     const filtered = entriesCache.filter((entry) => entryMatchesQuery(entry, query));
     return sortEntries(filtered, sort);
   }
+
+  const importPanel = initImportPanel({
+    getCurrentBook: () => {
+      const current = currentBook();
+      return current ? { id: current.wordbook.id, name: current.wordbook.name } : null;
+    },
+    onImported: () => refresh(),
+  });
 
   /* --------------------------- Dialog helpers --------------------------- */
 
@@ -355,6 +364,7 @@ export async function initWordbooksPanel(): Promise<void> {
     renderWordbookList();
     renderCurrentBook();
     renderStatusTexts();
+    importPanel.syncTarget();
   }
 
   /* ------------------------------ Data flow ------------------------------ */

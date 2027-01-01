@@ -6,7 +6,7 @@
  * instead of wiping existing stores, so user data survives upgrades.
  */
 export const DB_NAME = "easy-vocab";
-export const DB_VERSION = 1;
+export const DB_VERSION = 3;
 
 export const STORE_NAMES = ["wordbooks", "entries", "importJobs", "dictCache"] as const;
 
@@ -43,14 +43,24 @@ export interface WordEntry {
   updatedAt: number;
 }
 
+export type ImportSourceType = "file" | "paste" | "drag";
+
 export interface ImportJob {
   id: string;
   wordbookId: string;
-  /** 来源文件名；来自剪贴板的导入为空字符串。 */
+  sourceType: ImportSourceType;
+  /** 来源文件名；来自剪贴板粘贴的导入为空字符串。 */
   fileName: string;
+  /** 候选单词总数（解析后、去掉文本内重复后的词条数）。 */
   total: number;
+  /** 实际新增的词条数。 */
   imported: number;
+  /** 覆盖已有词条的数量（未启用覆盖策略时为 0）。 */
+  overwritten: number;
+  /** 因与已有词条重复而跳过的数量。 */
   skipped: number;
+  /** 无效行数量（超长或含异常字符）。 */
+  invalidCount: number;
   status: "pending" | "running" | "done" | "failed";
   errorMessage: string;
   createdAt: number;
