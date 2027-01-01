@@ -17,7 +17,6 @@ import {
   flattenDefinitions,
   flattenDefinitionsZh,
   isEnrichable,
-  missingZhCount,
   needsTranslation,
   primaryPhonetic,
   senseDefinitionsZh,
@@ -130,7 +129,6 @@ export async function initWordbooksPanel(): Promise<void> {
   const sensesContainer = getElement<HTMLElement>("#entry-senses");
   const noteInput = getElement<HTMLTextAreaElement>("#entry-note");
   const enrichBtn = getElement<HTMLButtonElement>("#enrich-btn");
-  const translateBtn = getElement<HTMLButtonElement>("#translate-btn");
   const retryNotfoundBtn = getElement<HTMLButtonElement>("#retry-notfound-btn");
   const enrichStatusText = getElement<HTMLElement>("#enrich-status");
 
@@ -419,17 +417,9 @@ export async function initWordbooksPanel(): Promise<void> {
     row.append(masterySelect);
 
     const actions = createElement("div", "row-actions");
-    if (isEnrichable(entry)) {
+    if (isEnrichable(entry) || needsTranslation(entry)) {
       actions.append(
         makeButton("补全", "button button-primary button-sm", () => void enrichSingleEntry(entry)),
-      );
-    } else if (needsTranslation(entry)) {
-      actions.append(
-        makeButton(
-          "补全中文",
-          "button button-primary button-sm",
-          () => void translateSingleEntry(entry),
-        ),
       );
     }
     actions.append(
@@ -454,25 +444,22 @@ export async function initWordbooksPanel(): Promise<void> {
   }
 
   let enriching = false;
-  let translating = false;
 
   function renderEnrichBar(): void {
     const pendingTargets = selectEnrichTargets(entriesCache, "pending");
     const notFoundTargets = selectEnrichTargets(entriesCache, "retry-not-found");
-    enrichBtn.textContent =
-      pendingTargets.length > 0 ? `联网补全（${pendingTargets.length}）` : "联网补全词条";
-    enrichBtn.disabled = enriching || translating || pendingTargets.length === 0;
+    const translationTargets = selectTranslationTargets(entriesCache);
+    const totalTargets = pendingTargets.length + translationTargets.length;
+    enrichBtn.textContent = totalTargets > 0 ? `联网补全（${totalTargets}）` : "联网补全词条";
+    enrichBtn.title =
+      pendingTargets.length > 0 && translationTargets.length > 0
+        ? `补全 ${pendingTargets.length} 个词条信息，并为 ${translationTargets.length} 个词条补上中文释义`
+        : "";
+    enrichBtn.disabled = enriching || totalTargets === 0;
     retryNotfoundBtn.hidden = notFoundTargets.length === 0;
     retryNotfoundBtn.textContent = `重新查询未找到（${notFoundTargets.length}）`;
-    retryNotfoundBtn.disabled = enriching || translating;
-    const translationTargets = selectTranslationTargets(entriesCache);
-    const missingLines = translationTargets.reduce((sum, entry) => sum + missingZhCount(entry), 0);
-    translateBtn.textContent =
-      translationTargets.length > 0
-        ? `补全中文释义（${translationTargets.length} 个词条 · ${missingLines} 条）`
-        : "补全中文释义";
-    translateBtn.disabled = translating || enriching || translationTargets.length === 0;
-    if (!enriching && !translating) {
+    retryNotfoundBtn.disabled = enriching;
+    if (!enriching) {
       if (!navigator.onLine) {
         enrichStatusText.textContent = "当前离线，联网后可补全词条信息";
       } else if (
@@ -511,21 +498,49 @@ export async function initWordbooksPanel(): Promise<void> {
       showToast("当前离线，联网后可补全词条信息");
       return;
     }
-    const targets = selectEnrichTargets(entriesCache, mode);
-    if (targets.length === 0) {
+    const enrichTargets = selectEnrichTargets(entriesCache, mode);
+    // Merged into 联网补全： entries with English senses but no Chinese ones
+    // are translated in the same run (disjoint from enrichTargets).
+    const translationTargets = selectTranslationTargets(entriesCache);
+    const total = enrichTargets.length + translationTargets.length;
+    if (total === 0) {
       showToast("没有可补全的词条");
       return;
     }
     enriching = true;
     renderEnrichBar();
-    enrichStatusText.textContent = `正在补全 0/${targets.length}…`;
+    enrichStatusText.textContent = `正在补全 0/${total}…`;
     try {
-      const summary = await enrichEntries(targets, {
-        onProgress: (processedCount, totalCount) => {
-          enrichStatusText.textContent = `正在补全 ${processedCount}/${totalCount}…`;
-        },
-      });
-      const message = summarizeEnrichment(summary);
+      const emptySummary = { done: 0, cached: 0, notFound: 0, failed: 0, skipped: 0 };
+      const summary =
+        enrichTargets.length > 0
+          ? await enrichEntries(enrichTargets, {
+              onProgress: (processedCount) => {
+                enrichStatusText.textContent = `正在补全词条信息 ${processedCount}/${total}…`;
+              },
+            })
+          : emptySummary;
+      const translateSummary =
+        translationTargets.length > 0
+          ? await translateEntries(translationTargets, {
+              onProgress: (processedCount) => {
+                enrichStatusText.textContent = `正在补全中文释义 ${
+                  enrichTargets.length + processedCount
+                }/${total}…`;
+              },
+            })
+          : { translatedEntries: 0, translatedLines: 0, failedLines: 0, skipped: 0 };
+
+      let message = enrichTargets.length > 0 ? summarizeEnrichment(summary) : "";
+      if (translateSummary.translatedLines > 0) {
+        message += `${message ? "；" : "补全完成："}中文释义 ${translateSummary.translatedLines} 条`;
+      }
+      if (translateSummary.failedLines > 0) {
+        message += `${message ? "；" : "补全完成："}中文翻译失败 ${translateSummary.failedLines} 条可稍后重试`;
+      }
+      if (!message) {
+        message = "没有可补全的词条";
+      }
       enrichStatusText.textContent = message;
       showToast(message);
     } catch (error) {
@@ -548,15 +563,27 @@ export async function initWordbooksPanel(): Promise<void> {
     }
     enriching = true;
     renderEnrichBar();
-    enrichStatusText.textContent = `正在补全「${entry.headword}」…`;
+    const enrichable = isEnrichable(entry);
+    enrichStatusText.textContent = enrichable
+      ? `正在补全「${entry.headword}」…`
+      : `正在补全「${entry.headword}」的中文释义…`;
     try {
-      const summary = await enrichEntries([entry]);
-      const message =
-        summary.done + summary.cached > 0
-          ? `「${entry.headword}」补全完成`
-          : summary.notFound > 0
-            ? `「${entry.headword}」未在词典中找到，可手工填写`
-            : `「${entry.headword}」补全失败，请稍后重试`;
+      let message: string;
+      if (enrichable) {
+        const summary = await enrichEntries([entry]);
+        message =
+          summary.done + summary.cached > 0
+            ? `「${entry.headword}」补全完成`
+            : summary.notFound > 0
+              ? `「${entry.headword}」未在词典中找到，可手工填写`
+              : `「${entry.headword}」补全失败，请稍后重试`;
+      } else {
+        const summary = await translateEntries([entry]);
+        message =
+          summary.translatedLines > 0
+            ? `「${entry.headword}」中文释义已补全（${summary.translatedLines} 条）`
+            : `「${entry.headword}」中文翻译失败，请稍后重试`;
+      }
       enrichStatusText.textContent = message;
       showToast(message);
     } catch (error) {
@@ -650,71 +677,6 @@ export async function initWordbooksPanel(): Promise<void> {
       showToast(errorMessage(error));
     }
     await refresh();
-  }
-
-  async function runTranslation(): Promise<void> {
-    if (translating || enriching) {
-      return;
-    }
-    if (!navigator.onLine) {
-      showToast("当前离线，联网后可补全中文释义");
-      return;
-    }
-    const targets = selectTranslationTargets(entriesCache);
-    if (targets.length === 0) {
-      showToast("没有缺中文释义的词条");
-      return;
-    }
-    translating = true;
-    renderEnrichBar();
-    enrichStatusText.textContent = `正在补全中文释义 0/${targets.length}…`;
-    try {
-      const summary = await translateEntries(targets, {
-        onProgress: (processedCount, totalCount) => {
-          enrichStatusText.textContent = `正在补全中文释义 ${processedCount}/${totalCount}…`;
-        },
-      });
-      const message = `中文释义补全完成：翻译 ${summary.translatedLines} 条（${summary.translatedEntries} 个词条）${
-        summary.failedLines > 0 ? `，失败 ${summary.failedLines} 条可稍后重试` : ""
-      }`;
-      enrichStatusText.textContent = message;
-      showToast(message);
-    } catch (error) {
-      console.error("Translation failed", error);
-      enrichStatusText.textContent = "中文释义补全失败，请稍后重试";
-      showToast("中文释义补全失败，请稍后重试");
-    } finally {
-      translating = false;
-      await refresh();
-    }
-  }
-
-  async function translateSingleEntry(entry: WordEntry): Promise<void> {
-    if (translating || enriching) {
-      return;
-    }
-    if (!navigator.onLine) {
-      showToast("当前离线，联网后可补全中文释义");
-      return;
-    }
-    translating = true;
-    renderEnrichBar();
-    enrichStatusText.textContent = `正在补全「${entry.headword}」的中文释义…`;
-    try {
-      const summary = await translateEntries([entry]);
-      const message =
-        summary.translatedLines > 0
-          ? `「${entry.headword}」中文释义已补全（${summary.translatedLines} 条）`
-          : `「${entry.headword}」中文释义翻译失败，请稍后重试`;
-      enrichStatusText.textContent = message;
-      showToast(message);
-    } catch (error) {
-      console.error("Translation failed", error);
-      showToast(`「${entry.headword}」中文释义补全失败，请稍后重试`);
-    } finally {
-      translating = false;
-      await refresh();
-    }
   }
 
   /* ----------------------------- Entry actions ----------------------------- */
@@ -902,7 +864,6 @@ export async function initWordbooksPanel(): Promise<void> {
     openEntryDialog(null),
   );
   enrichBtn.addEventListener("click", () => void runEnrichment("pending"));
-  translateBtn.addEventListener("click", () => void runTranslation());
   retryNotfoundBtn.addEventListener("click", () => void runEnrichment("retry-not-found"));
   window.addEventListener("online", renderEnrichBar);
   window.addEventListener("offline", renderEnrichBar);

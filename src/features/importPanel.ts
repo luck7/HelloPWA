@@ -3,7 +3,7 @@ import type { ImportSourceType } from "../db/schema";
 import { buildImportPlan, type ImportPlan } from "../domain/import";
 import { parseImportText, type ParsedImportText } from "../domain/text";
 import { executeImport } from "../services/importer";
-import { enrichWordbook } from "../services/enrichment";
+import { enrichAndTranslateWordbook } from "../services/enrichment";
 import { showToast } from "../ui/toast";
 
 /** Upper bound for one imported text file (2 MB ≈ 100k short lines). */
@@ -248,12 +248,17 @@ export function initImportPanel(options: ImportPanelOptions): { syncTarget: () =
       await options.onImported();
       // M3: newly imported words enter the enrichment queue automatically.
       if (navigator.onLine) {
-        void enrichWordbook(book.id, "pending")
-          .then(async (summary) => {
-            const touched = summary.done + summary.cached + summary.notFound + summary.failed;
+        void enrichAndTranslateWordbook(book.id)
+          .then(async ({ enrich: summary, translate }) => {
+            const touched =
+              summary.done +
+              summary.cached +
+              summary.notFound +
+              summary.failed +
+              translate.translatedLines;
             if (touched > 0) {
               showToast(
-                `词条补全完成：成功 ${summary.done + summary.cached}，未找到 ${summary.notFound}，失败 ${summary.failed}`,
+                `词条补全完成：成功 ${summary.done + summary.cached}，未找到 ${summary.notFound}，失败 ${summary.failed}，补全中文 ${translate.translatedLines} 条`,
               );
               await options.onImported();
             }

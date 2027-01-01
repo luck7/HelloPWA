@@ -244,6 +244,20 @@ export async function enrichWordbook(
   return enrichEntries(selectEnrichTargets(entries, mode), options);
 }
 
+/**
+ * The merged "联网补全" run-frame: enrich pending/failed entries (which also
+ * fills their Chinese definitions) and then translate the Chinese
+ * definitions still missing on entries that already have English senses.
+ */
+export async function enrichAndTranslateWordbook(
+  wordbookId: string,
+  options: EnrichOptions = {},
+): Promise<{ enrich: EnrichSummary; translate: TranslateSummary }> {
+  const enrich = await enrichWordbook(wordbookId, "pending", options);
+  const translate = await translateWordbook(wordbookId, options);
+  return { enrich, translate };
+}
+
 /* --------------------- Chinese definition completion --------------------- */
 
 export interface TranslateSummary {
