@@ -1090,3 +1090,97 @@ textarea.input {
     color: #fca5a5;
   }
 }
+
+/* ---------- M3: senses editor & enrichment ---------- */
+
+.field-label {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.senses-editor {
+  display: grid;
+  gap: 14px;
+}
+
+.sense-block {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(20, 184, 166, 0.05);
+}
+
+.sense-block .form-field {
+  margin-bottom: 12px;
+}
+
+.sense-block .form-field:last-child {
+  margin-bottom: 0;
+}
+
+.sense-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.sense-title {
+  color: var(--accent-dark);
+  font-size: 0.88rem;
+  font-weight: 750;
+}
+
+.sense-add-btn {
+  margin-top: 12px;
+}
+
+.enrich-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.enrich-status {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.enrich-badge {
+  flex: none;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  background: rgba(100, 116, 139, 0.08);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.enrich-badge[data-status="not-found"] {
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.enrich-badge[data-status="failed"] {
+  border-color: rgba(220, 38, 38, 0.4);
+  color: #b91c1c;
+  background: rgba(220, 38, 38, 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  .sense-title {
+    color: #5eead4;
+  }
+
+  .enrich-badge[data-status="not-found"] {
+    color: #fcd34d;
+  }
+
+  .enrich-badge[data-status="failed"] {
+    color: #fca5a5;
+  }
+}

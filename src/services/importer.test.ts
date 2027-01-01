@@ -69,7 +69,10 @@ describe("executeImport", () => {
 
   it("skips words already in the wordbook by default", async () => {
     const book = await createWordbook("导入本");
-    await createEntry(book.id, { headword: "Apple", definitions: ["苹果"] });
+    await createEntry(book.id, {
+      headword: "Apple",
+      senses: [{ partOfSpeech: "n.", phonetic: "", definitions: ["苹果"], examples: [] }],
+    });
 
     const result = await executeImport({
       wordbookId: book.id,
@@ -91,8 +94,7 @@ describe("executeImport", () => {
     const book = await createWordbook("导入本");
     const existing = await createEntry(book.id, {
       headword: "apple",
-      phonetic: "/ˈæpl/",
-      definitions: ["苹果"],
+      senses: [{ partOfSpeech: "n.", phonetic: "/ˈæpl/", definitions: ["苹果"], examples: [] }],
     });
 
     const result = await executeImport({
@@ -110,8 +112,9 @@ describe("executeImport", () => {
 
     const updated = await getEntry(existing.id);
     expect(updated?.headword).toBe("Apple");
-    expect(updated?.phonetic).toBe("/ˈæpl/");
-    expect(updated?.definitions).toEqual(["苹果"]);
+    expect(updated?.senses).toEqual([
+      { partOfSpeech: "n.", phonetic: "/ˈæpl/", definitions: ["苹果"], examples: [] },
+    ]);
     expect(await getAllByIndex("entries", "by-wordbookId", book.id)).toHaveLength(2);
   });
 

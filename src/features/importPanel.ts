@@ -3,6 +3,7 @@ import type { ImportSourceType } from "../db/schema";
 import { buildImportPlan, type ImportPlan } from "../domain/import";
 import { parseImportText, type ParsedImportText } from "../domain/text";
 import { executeImport } from "../services/importer";
+import { enrichWordbook } from "../services/enrichment";
 import { showToast } from "../ui/toast";
 
 /** Upper bound for one imported text file (2 MB ≈ 100k short lines). */
@@ -245,6 +246,22 @@ export function initImportPanel(options: ImportPanelOptions): { syncTarget: () =
       resultText.textContent = message;
       showToast(message);
       await options.onImported();
+      // M3: newly imported words enter the enrichment queue automatically.
+      if (navigator.onLine) {
+        void enrichWordbook(book.id, "pending")
+          .then(async (summary) => {
+            const touched = summary.done + summary.cached + summary.notFound + summary.failed;
+            if (touched > 0) {
+              showToast(
+                `词条补全完成：成功 ${summary.done + summary.cached}，未找到 ${summary.notFound}，失败 ${summary.failed}`,
+              );
+              await options.onImported();
+            }
+          })
+          .catch(() => undefined);
+      } else {
+        resultText.textContent = `${message} 当前离线，联网后可在单词本中补全词条信息。`;
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "导入失败";
       console.error("Import failed", error);

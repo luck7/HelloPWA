@@ -96,6 +96,20 @@
                 新增单词
               </button>
             </div>
+            <div class="enrich-bar">
+              <button id="enrich-btn" class="button button-secondary button-sm" type="button">
+                联网补全词条
+              </button>
+              <button
+                id="retry-notfound-btn"
+                class="button button-secondary button-sm"
+                type="button"
+                hidden
+              >
+                重新查询未找到
+              </button>
+              <span id="enrich-status" class="enrich-status" role="status"></span>
+            </div>
 
             <div class="toolbar">
               <label class="search-field">
@@ -132,7 +146,9 @@
                 <input id="select-all-entries" type="checkbox" />
                 <span>全选本页</span>
               </label>
-              <span class="entry-list-hint">显示词条与释义；熟记标记与背诵在 M4 提供</span>
+              <span class="entry-list-hint"
+                >可一键联网补全词性、音标、释义与例句；熟记标记在 M4 提供</span
+              >
             </div>
 
             <div id="entry-list" class="entry-list" aria-label="词条列表"></div>
@@ -335,45 +351,16 @@
             autocomplete="off"
           />
         </div>
-        <div class="form-row">
-          <div class="form-field">
-            <label for="entry-phonetic">音标</label>
-            <input
-              id="entry-phonetic"
-              class="input"
-              type="text"
-              placeholder="/teɪk ɒf/"
-              autocomplete="off"
-            />
-          </div>
-          <div class="form-field">
-            <label for="entry-pos">词性</label>
-            <input
-              id="entry-pos"
-              class="input"
-              type="text"
-              placeholder="短语动词 / v."
-              autocomplete="off"
-            />
-          </div>
-        </div>
         <div class="form-field">
-          <label for="entry-definitions">释义（每行一条）</label>
-          <textarea
-            id="entry-definitions"
-            class="input"
-            rows="3"
-            placeholder="脱掉（衣服）；起飞；离开"
-          ></textarea>
-        </div>
-        <div class="form-field">
-          <label for="entry-examples">例句（每行一条）</label>
-          <textarea
-            id="entry-examples"
-            class="input"
-            rows="3"
-            placeholder="The plane took off on time."
-          ></textarea>
+          <span class="field-label">释义组（可按词性添加多组）</span>
+          <div id="entry-senses" class="senses-editor"></div>
+          <button
+            id="entry-add-sense"
+            class="button button-secondary button-sm sense-add-btn"
+            type="button"
+          >
+            添加释义组
+          </button>
         </div>
         <div class="form-field">
           <label for="entry-note">笔记</label>

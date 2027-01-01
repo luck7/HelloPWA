@@ -48,51 +48,121 @@ function createInitialStores(db: IDBDatabase): void {
  * Upgrade path. Each schema version adds its own step here; steps only ever
  * add stores/indexes or transform data in place — never delete the database.
  */
-function runUpgrade(db: IDBDatabase, oldVersion: number, transaction: IDBTransaction): void {
-  if (oldVersion < 1) {
-    createInitialStores(db);
+function runUpgrade(
+  db: IDBDatabase,
+  oldVersion: number,
+  targetVersion: number,
+  transaction: IDBTransaction,
+): void {
+  // Each step receives a `done` callback invoked when its cursor is
+  // exhausted; steps run strictly in order so their updates never race.
+  type UpgradeStep = (done: () => void) => void;
+  const steps: UpgradeStep[] = [];
+
+  if (oldVersion < 1 && targetVersion >= 1) {
+    steps.push((done) => {
+      createInitialStores(db);
+      done();
+    });
   }
-  if (oldVersion < 2) {
+
+  if (oldVersion < 2 && targetVersion >= 2) {
     // v2: WordEntry gains a user `note` field; backfill existing records.
-    const entriesStore = transaction.objectStore("entries");
-    const cursorRequest = entriesStore.openCursor();
-    cursorRequest.onsuccess = () => {
-      const cursor = cursorRequest.result;
-      if (!cursor) {
-        return;
-      }
-      const value = cursor.value as { note?: unknown };
-      if (typeof value.note !== "string") {
-        value.note = "";
-        cursor.update(value);
-      }
-      cursor.continue();
-    };
+    steps.push((done) => {
+      const store = transaction.objectStore("entries");
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) {
+          done();
+          return;
+        }
+        const value = cursor.value as { note?: unknown };
+        if (typeof value.note !== "string") {
+          value.note = "";
+          cursor.update(value);
+        }
+        cursor.continue();
+      };
+      request.onerror = () => done();
+    });
   }
-  if (oldVersion < 3) {
+
+  if (oldVersion < 3 && targetVersion >= 3) {
     // v3: ImportJob gains sourceType / overwritten / invalidCount; backfill.
-    const jobsStore = transaction.objectStore("importJobs");
-    const jobCursorRequest = jobsStore.openCursor();
-    jobCursorRequest.onsuccess = () => {
-      const cursor = jobCursorRequest.result;
-      if (!cursor) {
-        return;
-      }
-      const value = cursor.value as Record<string, unknown>;
-      if (typeof value.sourceType !== "string") {
-        value.sourceType = "file";
-      }
-      if (typeof value.overwritten !== "number") {
-        value.overwritten = 0;
-      }
-      if (typeof value.invalidCount !== "number") {
-        value.invalidCount = 0;
-      }
-      cursor.update(value);
-      cursor.continue();
-    };
+    steps.push((done) => {
+      const store = transaction.objectStore("importJobs");
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) {
+          done();
+          return;
+        }
+        const value = cursor.value as Record<string, unknown>;
+        if (typeof value.sourceType !== "string") {
+          value.sourceType = "file";
+        }
+        if (typeof value.overwritten !== "number") {
+          value.overwritten = 0;
+        }
+        if (typeof value.invalidCount !== "number") {
+          value.invalidCount = 0;
+        }
+        cursor.update(value);
+        cursor.continue();
+      };
+      request.onerror = () => done();
+    });
   }
-  // Future versions: `if (oldVersion < 4) { ... }` etc.
+
+  if (oldVersion < 4 && targetVersion >= 4) {
+    // v4: WordEntry flat phonetic/partOfSpeech/definitions/examples become
+    // senses[]; add enrichStatus + dictSource. Existing content is kept as
+    // a single sense so nothing is lost.
+    steps.push((done) => {
+      const store = transaction.objectStore("entries");
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) {
+          done();
+          return;
+        }
+        const value = cursor.value as Record<string, unknown>;
+        if (!Array.isArray(value.senses)) {
+          const definitions = Array.isArray(value.definitions) ? value.definitions : [];
+          const examples = Array.isArray(value.examples) ? value.examples : [];
+          const phonetic = typeof value.phonetic === "string" ? value.phonetic : "";
+          const partOfSpeech = typeof value.partOfSpeech === "string" ? value.partOfSpeech : "";
+          const hasContent =
+            phonetic !== "" || partOfSpeech !== "" || definitions.length > 0 || examples.length > 0;
+          value.senses = hasContent ? [{ partOfSpeech, phonetic, definitions, examples }] : [];
+          value.enrichStatus = hasContent ? "done" : "pending";
+        }
+        if (typeof value.enrichStatus !== "string") {
+          value.enrichStatus = "pending";
+        }
+        if (value.dictSource === undefined) {
+          value.dictSource = null;
+        }
+        delete value.phonetic;
+        delete value.partOfSpeech;
+        delete value.definitions;
+        delete value.examples;
+        cursor.update(value);
+        cursor.continue();
+      };
+      request.onerror = () => done();
+    });
+  }
+
+  const runNext = (index: number): void => {
+    if (index < steps.length) {
+      (steps[index] as UpgradeStep)(() => runNext(index + 1));
+    }
+  };
+  runNext(0);
 }
 
 /** Open (and cache) the vocabulary database, creating stores on first run. */
@@ -111,7 +181,12 @@ export function openVocabDatabase(options: OpenDatabaseOptions = {}): Promise<ID
     request.onupgradeneeded = (event) => {
       const versionEvent = event as IDBVersionChangeEvent;
       // The upgrade transaction is non-null during onupgradeneeded.
-      runUpgrade(request.result, versionEvent.oldVersion, request.transaction as IDBTransaction);
+      runUpgrade(
+        request.result,
+        versionEvent.oldVersion,
+        version,
+        request.transaction as IDBTransaction,
+      );
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Failed to open IndexedDB"));

@@ -9,9 +9,18 @@ import {
   updateWordbook,
   type WordbookWithStats,
 } from "../db/repositories";
-import type { Mastery, Wordbook, WordEntry } from "../db/schema";
-import { entryMatchesQuery, sortEntries, splitLines, type EntrySortMode } from "../domain/entries";
+import type { Mastery, Sense, Wordbook, WordEntry } from "../db/schema";
+import {
+  entryMatchesQuery,
+  flattenDefinitions,
+  isEnrichable,
+  primaryPhonetic,
+  sortEntries,
+  splitLines,
+  type EntrySortMode,
+} from "../domain/entries";
 import { normalizeHeadword } from "../domain/text";
+import { enrichEntries, selectEnrichTargets, type EnrichMode } from "../services/enrichment";
 import { showToast } from "../ui/toast";
 import { initImportPanel } from "./importPanel";
 
@@ -22,6 +31,12 @@ const MASTERY_LABEL: Record<Mastery, string> = {
   new: "未学习",
   mastered: "已熟记",
   unknown: "陌生",
+};
+
+const ENRICH_LABEL: Record<Exclude<WordEntry["enrichStatus"], "done">, string> = {
+  pending: "待补全",
+  "not-found": "未找到",
+  failed: "补全失败",
 };
 
 function getElement<T extends HTMLElement>(selector: string): T {
@@ -90,11 +105,11 @@ export async function initWordbooksPanel(): Promise<void> {
   const entryForm = getElement<HTMLFormElement>("#entry-form");
   const entryDialogTitle = getElement<HTMLElement>("#entry-dialog-title");
   const headwordInput = getElement<HTMLInputElement>("#entry-headword");
-  const phoneticInput = getElement<HTMLInputElement>("#entry-phonetic");
-  const posInput = getElement<HTMLInputElement>("#entry-pos");
-  const definitionsInput = getElement<HTMLTextAreaElement>("#entry-definitions");
-  const examplesInput = getElement<HTMLTextAreaElement>("#entry-examples");
+  const sensesContainer = getElement<HTMLElement>("#entry-senses");
   const noteInput = getElement<HTMLTextAreaElement>("#entry-note");
+  const enrichBtn = getElement<HTMLButtonElement>("#enrich-btn");
+  const retryNotfoundBtn = getElement<HTMLButtonElement>("#retry-notfound-btn");
+  const enrichStatusText = getElement<HTMLElement>("#enrich-status");
 
   const confirmDialog = getElement<HTMLDialogElement>("#confirm-dialog");
   const confirmTitle = getElement<HTMLElement>("#confirm-title");
@@ -306,31 +321,42 @@ export async function initWordbooksPanel(): Promise<void> {
       star.setAttribute("aria-label", "已收藏");
       head.append(star);
     }
-    if (entry.phonetic) {
-      head.append(createElement("span", "entry-phonetic", entry.phonetic));
+    const phonetic = primaryPhonetic(entry);
+    if (phonetic) {
+      head.append(createElement("span", "entry-phonetic", phonetic));
     }
-    if (entry.partOfSpeech) {
-      head.append(createElement("span", "entry-pos", entry.partOfSpeech));
+    for (const pos of [...new Set(entry.senses.map((s) => s.partOfSpeech).filter(Boolean))]) {
+      head.append(createElement("span", "entry-pos", pos));
     }
     main.append(head);
 
-    main.append(
-      createElement(
-        "p",
-        "entry-defs",
-        entry.definitions.length > 0 ? entry.definitions.join("；") : "暂无释义",
-      ),
-    );
+    const allDefinitions = flattenDefinitions(entry);
+    const defsText =
+      allDefinitions.length > 0
+        ? allDefinitions.slice(0, 3).join("；") + (allDefinitions.length > 3 ? " …" : "")
+        : "暂无释义";
+    main.append(createElement("p", "entry-defs", defsText));
     if (entry.note) {
       main.append(createElement("p", "entry-note", `笔记：${entry.note}`));
     }
     row.append(main);
+
+    if (entry.enrichStatus !== "done") {
+      const enrichBadge = createElement("span", "enrich-badge", ENRICH_LABEL[entry.enrichStatus]);
+      enrichBadge.dataset.status = entry.enrichStatus;
+      row.append(enrichBadge);
+    }
 
     const badge = createElement("span", "mastery-badge", MASTERY_LABEL[entry.mastery]);
     badge.dataset.mastery = entry.mastery;
     row.append(badge);
 
     const actions = createElement("div", "row-actions");
+    if (isEnrichable(entry)) {
+      actions.append(
+        makeButton("补全", "button button-primary button-sm", () => void enrichSingleEntry(entry)),
+      );
+    }
     actions.append(
       makeButton("编辑", "button button-secondary button-sm", () => openEntryDialog(entry)),
       makeButton("删除", "button button-danger button-sm", () => void removeEntry(entry)),
@@ -348,7 +374,111 @@ export async function initWordbooksPanel(): Promise<void> {
     currentBookName.textContent = current.wordbook.name;
     const desc = current.wordbook.description ? ` · ${current.wordbook.description}` : "";
     currentBookMeta.textContent = `共 ${current.entryCount} 个词条 · 未熟记 ${current.unmasteredCount} · 已熟记 ${current.entryCount - current.unmasteredCount}${desc}`;
+    renderEnrichBar();
     renderEntries();
+  }
+
+  let enriching = false;
+
+  function renderEnrichBar(): void {
+    const pendingTargets = selectEnrichTargets(entriesCache, "pending");
+    const notFoundTargets = selectEnrichTargets(entriesCache, "retry-not-found");
+    enrichBtn.textContent =
+      pendingTargets.length > 0 ? `联网补全（${pendingTargets.length}）` : "联网补全词条";
+    enrichBtn.disabled = enriching || pendingTargets.length === 0;
+    retryNotfoundBtn.hidden = notFoundTargets.length === 0;
+    retryNotfoundBtn.textContent = `重新查询未找到（${notFoundTargets.length}）`;
+    retryNotfoundBtn.disabled = enriching;
+    if (!enriching) {
+      if (!navigator.onLine) {
+        enrichStatusText.textContent = "当前离线，联网后可补全词条信息";
+      } else if (pendingTargets.length === 0 && notFoundTargets.length === 0) {
+        enrichStatusText.textContent = entriesCache.length > 0 ? "词条信息已完整" : "";
+      } else {
+        enrichStatusText.textContent = "";
+      }
+    }
+  }
+
+  function summarizeEnrichment(summary: {
+    done: number;
+    cached: number;
+    notFound: number;
+    failed: number;
+    skipped: number;
+  }): string {
+    const parts: string[] = [];
+    if (summary.done > 0) parts.push(`成功 ${summary.done}`);
+    if (summary.cached > 0) parts.push(`使用缓存 ${summary.cached}`);
+    if (summary.notFound > 0) parts.push(`未找到 ${summary.notFound}`);
+    if (summary.failed > 0) parts.push(`失败 ${summary.failed}`);
+    if (summary.skipped > 0) parts.push(`跳过 ${summary.skipped}`);
+    return parts.length > 0 ? `补全完成：${parts.join("，")}` : "没有可补全的词条";
+  }
+
+  async function runEnrichment(mode: EnrichMode): Promise<void> {
+    if (enriching) {
+      return;
+    }
+    if (!navigator.onLine) {
+      showToast("当前离线，联网后可补全词条信息");
+      return;
+    }
+    const targets = selectEnrichTargets(entriesCache, mode);
+    if (targets.length === 0) {
+      showToast("没有可补全的词条");
+      return;
+    }
+    enriching = true;
+    renderEnrichBar();
+    enrichStatusText.textContent = `正在补全 0/${targets.length}…`;
+    try {
+      const summary = await enrichEntries(targets, {
+        onProgress: (processedCount, totalCount) => {
+          enrichStatusText.textContent = `正在补全 ${processedCount}/${totalCount}…`;
+        },
+      });
+      const message = summarizeEnrichment(summary);
+      enrichStatusText.textContent = message;
+      showToast(message);
+    } catch (error) {
+      console.error("Enrichment failed", error);
+      enrichStatusText.textContent = "补全失败，请稍后重试";
+      showToast("补全失败，请稍后重试");
+    } finally {
+      enriching = false;
+      await refresh();
+    }
+  }
+
+  async function enrichSingleEntry(entry: WordEntry): Promise<void> {
+    if (enriching) {
+      return;
+    }
+    if (!navigator.onLine) {
+      showToast("当前离线，联网后可补全词条信息");
+      return;
+    }
+    enriching = true;
+    renderEnrichBar();
+    enrichStatusText.textContent = `正在补全「${entry.headword}」…`;
+    try {
+      const summary = await enrichEntries([entry]);
+      const message =
+        summary.done + summary.cached > 0
+          ? `「${entry.headword}」补全完成`
+          : summary.notFound > 0
+            ? `「${entry.headword}」未在词典中找到，可手工填写`
+            : `「${entry.headword}」补全失败，请稍后重试`;
+      enrichStatusText.textContent = message;
+      showToast(message);
+    } catch (error) {
+      console.error("Enrichment failed", error);
+      showToast(`「${entry.headword}」补全失败，请稍后重试`);
+    } finally {
+      enriching = false;
+      await refresh();
+    }
   }
 
   function renderStatusTexts(): void {
@@ -437,14 +567,96 @@ export async function initWordbooksPanel(): Promise<void> {
 
   /* ----------------------------- Entry actions ----------------------------- */
 
+  let senseFieldCounter = 0;
+
+  function senseField(
+    parent: HTMLElement,
+    labelText: string,
+    kind: "input" | "textarea",
+    value: string,
+    className: string,
+    placeholder: string,
+  ): HTMLInputElement | HTMLTextAreaElement {
+    senseFieldCounter += 1;
+    const fieldId = `sense-field-${senseFieldCounter}`;
+    const fieldWrapper = createElement("div", "form-field");
+    const label = createElement("label", undefined, labelText);
+    label.htmlFor = fieldId;
+    const field =
+      kind === "input"
+        ? createElement("input", `input ${className}`)
+        : createElement("textarea", `input ${className}`);
+    field.id = fieldId;
+    field.setAttribute("placeholder", placeholder);
+    field.value = value;
+    if (kind === "textarea") {
+      (field as HTMLTextAreaElement).rows = 3;
+    }
+    fieldWrapper.append(label, field);
+    parent.append(fieldWrapper);
+    return field;
+  }
+
+  function createSenseBlock(sense?: Sense): HTMLElement {
+    const block = createElement("div", "sense-block");
+    const blockHead = createElement("div", "sense-head");
+    blockHead.append(createElement("span", "sense-title", "释义组"));
+    blockHead.append(
+      makeButton("删除该组", "button button-danger button-sm", () => block.remove()),
+    );
+    block.append(blockHead);
+
+    const row = createElement("div", "form-row");
+    block.append(row);
+    senseField(row, "词性", "input", sense?.partOfSpeech ?? "", "sense-pos", "例如：v. / 短语动词");
+    senseField(row, "音标", "input", sense?.phonetic ?? "", "sense-phonetic", "例如：/teɪk ɒf/");
+    senseField(
+      block,
+      "释义（每行一条）",
+      "textarea",
+      sense?.definitions.join("\n") ?? "",
+      "sense-definitions",
+      "例如：脱掉（衣服）",
+    );
+    senseField(
+      block,
+      "例句（每行一条）",
+      "textarea",
+      sense?.examples.join("\n") ?? "",
+      "sense-examples",
+      "例如：The plane took off on time.",
+    );
+    return block;
+  }
+
+  function resetSenseEditor(senses: readonly Sense[]): void {
+    sensesContainer.replaceChildren();
+    const initial: Array<Sense | undefined> = senses.length > 0 ? [...senses] : [undefined];
+    for (const sense of initial) {
+      sensesContainer.append(createSenseBlock(sense));
+    }
+  }
+
+  function collectSenses(): Sense[] {
+    const senses: Sense[] = [];
+    for (const block of sensesContainer.querySelectorAll<HTMLElement>(".sense-block")) {
+      const read = (selector: string) =>
+        block.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value ?? "";
+      senses.push({
+        partOfSpeech: read(".sense-pos"),
+        phonetic: read(".sense-phonetic"),
+        definitions: splitLines(read(".sense-definitions")),
+        examples: splitLines(read(".sense-examples")),
+      });
+    }
+    return senses;
+  }
+
   function openEntryDialog(entry: WordEntry | null): void {
     editingEntryId = entry?.id ?? null;
     entryDialogTitle.textContent = entry ? "编辑词条" : "新增单词";
     headwordInput.value = entry?.headword ?? "";
-    phoneticInput.value = entry?.phonetic ?? "";
-    posInput.value = entry?.partOfSpeech ?? "";
-    definitionsInput.value = entry?.definitions.join("\n") ?? "";
-    examplesInput.value = entry?.examples.join("\n") ?? "";
+    resetSenseEditor(entry?.senses ?? []);
     noteInput.value = entry?.note ?? "";
     openDialog(entryDialog, headwordInput);
   }
@@ -508,9 +720,18 @@ export async function initWordbooksPanel(): Promise<void> {
     })();
   });
 
+  getElement<HTMLButtonElement>("#entry-add-sense").addEventListener("click", () => {
+    const block = createSenseBlock();
+    sensesContainer.append(block);
+    block.querySelector<HTMLInputElement>(".sense-pos")?.focus();
+  });
   getElement<HTMLButtonElement>("#new-entry-btn").addEventListener("click", () =>
     openEntryDialog(null),
   );
+  enrichBtn.addEventListener("click", () => void runEnrichment("pending"));
+  retryNotfoundBtn.addEventListener("click", () => void runEnrichment("retry-not-found"));
+  window.addEventListener("online", renderEnrichBar);
+  window.addEventListener("offline", renderEnrichBar);
   entrySearch.addEventListener("input", () => {
     query = entrySearch.value;
     renderEntries();
@@ -531,10 +752,7 @@ export async function initWordbooksPanel(): Promise<void> {
       }
       const input = {
         headword: headwordInput.value,
-        phonetic: phoneticInput.value,
-        partOfSpeech: posInput.value,
-        definitions: splitLines(definitionsInput.value),
-        examples: splitLines(examplesInput.value),
+        senses: collectSenses(),
         note: noteInput.value,
       };
       try {
