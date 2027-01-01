@@ -28,7 +28,7 @@ npm run dev
 
 默认开发地址为 `http://localhost:5173`。也可以直接使用 `npm run dev`，不复制环境变量文件；此时使用配置中的默认值。
 
-> Service Worker 默认只在生产构建中注册。要真正验证离线缓存和安装能力，请先执行 `npm run build`，再执行 `npm run preview`。
+> Service Worker 默认只在生产构建中注册。离线测试前请先执行 `npm run build && npm run preview`，并在页面提示“应用已缓存，可以离线使用”后再切换离线模式。
 
 ## 常用命令
 
@@ -93,6 +93,13 @@ VITE_APP_BACKGROUND_COLOR=#f8fafc
 5. 新版本 Service Worker 等待激活时，页面会显示“更新应用”按钮。
 
 PWA 需要安全上下文。本地 `localhost` 通常可以直接测试；部署到公网时必须使用 **HTTPS**。iOS Safari 等浏览器的安装入口和后台能力与 Chromium 不同，请参照 [PWA_CHECKLIST.md](docs/PWA_CHECKLIST.md) 进行兼容性验证。
+
+### 离线无法打开时的检查
+
+1. 确认打开的是 `npm run preview` 的生产预览，而不是 `npm run dev` 的开发服务器。
+2. 等待页面提示“应用已缓存，可以离线使用”，再切换为 Offline；首次加载尚未完成缓存时离线刷新不保证可用。
+3. 在浏览器开发者工具的 Application → Service Workers / Cache Storage 中确认 `sw.js` 已激活，且缓存包含 `index.html`、JS 和 CSS。
+4. 如果提示“离线缓存初始化失败”，请检查浏览器控制台，并确认访问地址使用 HTTPS（本地 `localhost` 例外）。
 
 ## 更多文档
 

@@ -79,6 +79,7 @@ window.addEventListener("appinstalled", () => {
 });
 
 const updateServiceWorker = registerSW({
+  immediate: true,
   onOfflineReady() {
     showToast("应用已缓存，可以离线使用");
   },
@@ -88,6 +89,7 @@ const updateServiceWorker = registerSW({
   },
   onRegisterError(error) {
     console.error("Service worker registration failed", error);
+    showToast("离线缓存初始化失败，请检查浏览器控制台");
   },
 });
 
