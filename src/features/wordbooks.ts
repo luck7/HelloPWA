@@ -278,7 +278,18 @@ export async function initWordbooksPanel(): Promise<void> {
       const card = createElement("article", `wordbook-card${isCurrent ? " is-current" : ""}`);
 
       const top = createElement("div", "wb-top");
-      top.append(createElement("h3", "wb-name", wordbook.name));
+      const nameHeading = createElement("h3", "wb-name");
+      const nameButton = makeButton(
+        wordbook.name,
+        "wb-name-btn",
+        () => void openWordbook(wordbook.id),
+      );
+      nameButton.title = isCurrent ? "当前单词本" : `打开「${wordbook.name}」`;
+      if (isCurrent) {
+        nameButton.setAttribute("aria-current", "true");
+      }
+      nameHeading.append(nameButton);
+      top.append(nameHeading);
       if (isCurrent) {
         top.append(createElement("span", "current-badge", "当前"));
       }
@@ -294,23 +305,16 @@ export async function initWordbooksPanel(): Promise<void> {
         card.append(createElement("p", "wb-desc", wordbook.description));
       }
 
-      const actions = createElement("div", "card-actions");
-      const openButton = makeButton(
-        isCurrent ? "当前单词本" : "打开",
-        `button button-sm ${isCurrent ? "button-secondary" : "button-primary"}`,
-        () => void openWordbook(wordbook.id),
-      );
-      openButton.disabled = isCurrent;
-      actions.append(openButton);
       if (!wordbook.systemKind) {
+        const actions = createElement("div", "card-actions");
         actions.append(
           makeButton("重命名", "button button-secondary button-sm", () =>
             openWordbookDialog(wordbook),
           ),
           makeButton("删除", "button button-danger button-sm", () => void removeWordbook(item)),
         );
+        card.append(actions);
       }
-      card.append(actions);
       wordbookList.append(card);
     }
 

@@ -593,6 +593,29 @@ textarea.input {
   overflow-wrap: anywhere;
 }
 
+.wb-name-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.wb-name-btn:hover {
+  color: var(--accent-dark);
+  text-decoration: underline;
+}
+
+.wb-name-btn:focus-visible {
+  border-radius: 4px;
+  outline: 3px solid var(--accent-light);
+  outline-offset: 2px;
+}
+
 .current-badge {
   padding: 3px 10px;
   border-radius: 999px;
