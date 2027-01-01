@@ -1,0 +1,118 @@
+import { IDBFactory as FakeIDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  closeVocabDatabase,
+  countRecords,
+  deleteVocabDatabase,
+  getAllRecords,
+  getRecord,
+  openVocabDatabase,
+  putRecord,
+} from "./database";
+import {
+  buildEntry,
+  countWordbooks,
+  createWordbook,
+  deleteWordbook,
+  getWordbook,
+  listEntriesByWordbook,
+  listWordbooks,
+} from "./repositories";
+import { DB_NAME, STORE_NAMES } from "./schema";
+
+// Node has no IndexedDB; point the global at the in-memory implementation.
+globalThis.indexedDB = new FakeIDBFactory() as unknown as IDBFactory;
+
+async function resetDefaultDatabase(): Promise<void> {
+  await closeVocabDatabase();
+  await deleteVocabDatabase(DB_NAME);
+}
+
+beforeEach(async () => {
+  await resetDefaultDatabase();
+});
+
+afterEach(async () => {
+  await resetDefaultDatabase();
+});
+
+describe("openVocabDatabase", () => {
+  it("creates all stores on first open", async () => {
+    const db = await openVocabDatabase();
+    for (const storeName of STORE_NAMES) {
+      expect(db.objectStoreNames.contains(storeName)).toBe(true);
+    }
+  });
+});
+
+describe("record helpers", () => {
+  it("round-trips a wordbook through put/get/count", async () => {
+    const wordbook = await createWordbook("四级词汇", "CET-4");
+    expect(await getWordbook(wordbook.id)).toEqual(wordbook);
+    expect(await countWordbooks()).toBe(1);
+    expect(await listWordbooks()).toEqual([wordbook]);
+  });
+
+  it("returns undefined for a missing key", async () => {
+    expect(await getRecord("wordbooks", "no-such-id")).toBeUndefined();
+  });
+
+  it("deleteRecord removes the record", async () => {
+    const wordbook = await createWordbook("临时单词本");
+    await deleteWordbook(wordbook.id);
+    expect(await getWordbook(wordbook.id)).toBeUndefined();
+    expect(await countRecords("wordbooks")).toBe(0);
+  });
+
+  it("lists entries of a wordbook via the by-wordbookId index", async () => {
+    const bookA = await createWordbook("A 本");
+    const bookB = await createWordbook("B 本");
+
+    await putRecord("entries", buildEntry(bookA.id, "banana"));
+    await putRecord("entries", buildEntry(bookA.id, "Apple"));
+    await putRecord("entries", buildEntry(bookB.id, "cherry"));
+
+    const entriesA = await listEntriesByWordbook(bookA.id);
+    expect(entriesA.map((entry) => entry.headword)).toEqual(["Apple", "banana"]);
+    expect(entriesA.every((entry) => entry.mastery === "new")).toBe(true);
+
+    const all = await getAllRecords("entries");
+    expect(all).toHaveLength(3);
+  });
+});
+
+describe("schema upgrade", () => {
+  it("preserves data when the database version increases", async () => {
+    const name = "easy-vocab-upgrade-test";
+
+    const dbV1 = await openVocabDatabase({ name, version: 1 });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = dbV1.transaction("wordbooks", "readwrite");
+      transaction.objectStore("wordbooks").put({
+        id: "book-1",
+        name: "升级测试",
+        description: "",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    await closeVocabDatabase({ name, version: 1 });
+
+    const dbV2 = await openVocabDatabase({ name, version: 2 });
+    expect(dbV2.objectStoreNames.contains("wordbooks")).toBe(true);
+    const record = await new Promise<unknown>((resolve, reject) => {
+      const request = dbV2
+        .transaction("wordbooks", "readonly")
+        .objectStore("wordbooks")
+        .get("book-1");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    expect(record).toMatchObject({ id: "book-1", name: "升级测试" });
+
+    await closeVocabDatabase({ name, version: 2 });
+    await deleteVocabDatabase(name);
+  });
+});
