@@ -6,19 +6,29 @@
  * instead of wiping existing stores, so user data survives upgrades.
  */
 export const DB_NAME = "easy-vocab";
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 export const STORE_NAMES = ["wordbooks", "entries", "importJobs", "dictCache"] as const;
 
 export type StoreName = (typeof STORE_NAMES)[number];
 
-/** 熟记程度：new = 尚未标记，mastered = 已熟记，unknown = 陌生（待加强）。 */
+/** 熟记程度：new = 尚未标记，mastered = 熟记，unknown = 陌生（待加强）。 */
 export type Mastery = "new" | "mastered" | "unknown";
+
+/**
+ *Built-in collection books auto-created on first launch. Their contents
+ * are computed from entry flags across all ordinary books (favorite →
+ * "favorite", mastery mastered/unknown → the matching book), they cannot
+ * be deleted, and entries cannot be added to them directly.
+ */
+export type SystemBookKind = "favorite" | "mastered" | "unknown";
 
 export interface Wordbook {
   id: string;
   name: string;
   description: string;
+  /** 系统单词本类型；普通单词本无此字段（旧数据同样视为普通本）。 */
+  systemKind?: SystemBookKind;
   createdAt: number;
   updatedAt: number;
 }
@@ -63,6 +73,10 @@ export interface WordEntry {
   note: string;
   mastery: Mastery;
   favorite: boolean;
+  /** 累计被标记/复习次数（背单词轻量复习策略用）。 */
+  reviewCount: number;
+  /** 上次标记时间；从未标记时为 null。 */
+  lastReviewedAt: number | null;
   source: "manual" | "import";
   createdAt: number;
   updatedAt: number;

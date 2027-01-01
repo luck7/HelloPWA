@@ -3,8 +3,10 @@ import {
   deleteEntries,
   deleteEntry,
   deleteWordbook,
-  listEntriesByWordbook,
+  listEntriesForBook,
   listWordbooksWithStats,
+  setEntryFavorite,
+  setEntryMastery,
   updateEntry,
   updateWordbook,
   type WordbookWithStats,
@@ -15,7 +17,6 @@ import {
   flattenDefinitions,
   flattenDefinitionsZh,
   isEnrichable,
-  missingZhCount,
   needsTranslation,
   primaryPhonetic,
   senseDefinitionsZh,
@@ -23,6 +24,7 @@ import {
   splitLines,
   type EntrySortMode,
 } from "../domain/entries";
+import { pageNumbers, paginate, type PagedResult } from "../domain/paging";
 import { normalizeHeadword } from "../domain/text";
 import {
   enrichEntries,
@@ -37,9 +39,25 @@ import { initImportPanel } from "./importPanel";
 /** localStorage key remembering which wordbook is currently open. */
 const CURRENT_BOOK_KEY = "easy-vocab:currentWordbookId";
 
+/** localStorage key remembering the chosen entry-list page size. */
+const ENTRY_PAGE_SIZE_KEY = "easy-vocab:entryPageSize";
+
+/** Page-size choices offered above the entry list pager. */
+const ENTRY_PAGE_SIZE_OPTIONS: readonly number[] = [10, 20, 50, 100];
+const DEFAULT_ENTRY_PAGE_SIZE = 20;
+
+/** The currently open wordbook id remembered from the 单词本 panel (for 背单词 defaults). */
+export function getStoredCurrentWordbookId(): string | null {
+  try {
+    return window.localStorage.getItem(CURRENT_BOOK_KEY);
+  } catch {
+    return null;
+  }
+}
+
 const MASTERY_LABEL: Record<Mastery, string> = {
   new: "未学习",
-  mastered: "已熟记",
+  mastered: "熟记",
   unknown: "陌生",
 };
 
@@ -101,10 +119,22 @@ export async function initWordbooksPanel(): Promise<void> {
   const entrySort = getElement<HTMLSelectElement>("#entry-sort");
   const entryList = getElement<HTMLElement>("#entry-list");
   const entryEmpty = getElement<HTMLElement>("#entry-empty");
+  const entryListView = getElement<HTMLElement>("#entry-list-view");
+  const entryDetail = getElement<HTMLElement>("#entry-detail");
+  const entryDetailCard = getElement<HTMLElement>("#entry-detail-card");
+  const detailBackBtn = getElement<HTMLButtonElement>("#entry-detail-back");
+  const entryPagination = getElement<HTMLElement>("#entry-pagination");
+  const entryPageSizeSelect = getElement<HTMLSelectElement>("#entry-page-size");
+  const entryPrevPageBtn = getElement<HTMLButtonElement>("#entry-prev-page");
+  const entryNextPageBtn = getElement<HTMLButtonElement>("#entry-next-page");
+  const entryPageNumbers = getElement<HTMLElement>("#entry-page-numbers");
+  const entryPageInfo = getElement<HTMLElement>("#entry-page-info");
   const selectAll = getElement<HTMLInputElement>("#select-all-entries");
+  const favoriteOnlyToggle = getElement<HTMLInputElement>("#favorite-only-toggle");
   const batchBar = getElement<HTMLElement>("#batch-bar");
   const batchCount = getElement<HTMLElement>("#batch-count");
 
+  const newEntryBtn = getElement<HTMLButtonElement>("#new-entry-btn");
   const wordbookDialog = getElement<HTMLDialogElement>("#wordbook-dialog");
   const wordbookForm = getElement<HTMLFormElement>("#wordbook-form");
   const wordbookDialogTitle = getElement<HTMLElement>("#wordbook-dialog-title");
@@ -118,7 +148,6 @@ export async function initWordbooksPanel(): Promise<void> {
   const sensesContainer = getElement<HTMLElement>("#entry-senses");
   const noteInput = getElement<HTMLTextAreaElement>("#entry-note");
   const enrichBtn = getElement<HTMLButtonElement>("#enrich-btn");
-  const translateBtn = getElement<HTMLButtonElement>("#translate-btn");
   const retryNotfoundBtn = getElement<HTMLButtonElement>("#retry-notfound-btn");
   const enrichStatusText = getElement<HTMLElement>("#enrich-status");
 
@@ -139,11 +168,29 @@ export async function initWordbooksPanel(): Promise<void> {
   }
   let bookQuery = "";
   let query = "";
+  let favoriteOnly = false;
   let sort: EntrySortMode = "headword";
+  let pageSize = loadEntryPageSize();
+  let currentPage = 1;
+  /** Entry to jump to on the next render (just created/edited), if visible. */
+  let revealEntryId: string | null = null;
+  /** Rows on the page currently rendered (drives 全选本页). */
+  let currentPageEntries: WordEntry[] = [];
+  /** Entry shown in the detail view, or null when the list view is active. */
+  let detailEntryId: string | null = null;
   const selectedIds = new Set<string>();
   let editingWordbookId: string | null = null;
   let editingEntryId: string | null = null;
   let confirmResolver: ((confirmed: boolean) => void) | null = null;
+
+  function loadEntryPageSize(): number {
+    try {
+      const stored = Number(window.localStorage.getItem(ENTRY_PAGE_SIZE_KEY));
+      return ENTRY_PAGE_SIZE_OPTIONS.includes(stored) ? stored : DEFAULT_ENTRY_PAGE_SIZE;
+    } catch {
+      return DEFAULT_ENTRY_PAGE_SIZE;
+    }
+  }
 
   function persistCurrent(): void {
     try {
@@ -162,14 +209,22 @@ export async function initWordbooksPanel(): Promise<void> {
   }
 
   function visibleEntries(): WordEntry[] {
-    const filtered = entriesCache.filter((entry) => entryMatchesQuery(entry, query));
+    const filtered = entriesCache.filter(
+      (entry) => entryMatchesQuery(entry, query) && (!favoriteOnly || entry.favorite),
+    );
     return sortEntries(filtered, sort);
   }
 
   const importPanel = initImportPanel({
     getCurrentBook: () => {
       const current = currentBook();
-      return current ? { id: current.wordbook.id, name: current.wordbook.name } : null;
+      return current
+        ? {
+            id: current.wordbook.id,
+            name: current.wordbook.name,
+            systemKind: current.wordbook.systemKind,
+          }
+        : null;
     },
     onImported: () => refresh(),
   });
@@ -223,9 +278,23 @@ export async function initWordbooksPanel(): Promise<void> {
       const card = createElement("article", `wordbook-card${isCurrent ? " is-current" : ""}`);
 
       const top = createElement("div", "wb-top");
-      top.append(createElement("h3", "wb-name", wordbook.name));
+      const nameHeading = createElement("h3", "wb-name");
+      const nameButton = makeButton(
+        wordbook.name,
+        "wb-name-btn",
+        () => void openWordbook(wordbook.id),
+      );
+      nameButton.title = isCurrent ? "当前单词本" : `打开「${wordbook.name}」`;
+      if (isCurrent) {
+        nameButton.setAttribute("aria-current", "true");
+      }
+      nameHeading.append(nameButton);
+      top.append(nameHeading);
       if (isCurrent) {
         top.append(createElement("span", "current-badge", "当前"));
+      }
+      if (wordbook.systemKind) {
+        top.append(createElement("span", "current-badge system-badge", "系统"));
       }
       card.append(top);
 
@@ -236,21 +305,16 @@ export async function initWordbooksPanel(): Promise<void> {
         card.append(createElement("p", "wb-desc", wordbook.description));
       }
 
-      const actions = createElement("div", "card-actions");
-      const openButton = makeButton(
-        isCurrent ? "当前单词本" : "打开",
-        `button button-sm ${isCurrent ? "button-secondary" : "button-primary"}`,
-        () => void openWordbook(wordbook.id),
-      );
-      openButton.disabled = isCurrent;
-      actions.append(
-        openButton,
-        makeButton("重命名", "button button-secondary button-sm", () =>
-          openWordbookDialog(wordbook),
-        ),
-        makeButton("删除", "button button-danger button-sm", () => void removeWordbook(item)),
-      );
-      card.append(actions);
+      if (!wordbook.systemKind) {
+        const actions = createElement("div", "card-actions");
+        actions.append(
+          makeButton("重命名", "button button-secondary button-sm", () =>
+            openWordbookDialog(wordbook),
+          ),
+          makeButton("删除", "button button-danger button-sm", () => void removeWordbook(item)),
+        );
+        card.append(actions);
+      }
       wordbookList.append(card);
     }
 
@@ -273,9 +337,19 @@ export async function initWordbooksPanel(): Promise<void> {
 
   function renderEntries(): void {
     const visible = visibleEntries();
+    if (revealEntryId) {
+      const index = visible.findIndex((entry) => entry.id === revealEntryId);
+      if (index >= 0) {
+        currentPage = Math.floor(index / pageSize) + 1;
+      }
+      revealEntryId = null;
+    }
+    const paged = paginate(visible, currentPage, pageSize);
+    currentPage = paged.page;
+    currentPageEntries = paged.items;
 
     entryList.replaceChildren();
-    for (const entry of visible) {
+    for (const entry of paged.items) {
       entryList.append(renderEntryRow(entry));
     }
 
@@ -295,17 +369,111 @@ export async function initWordbooksPanel(): Promise<void> {
       }
     }
 
-    // Batch bar + select-all state.
+    // Batch bar + select-all state (select-all covers the current page only).
     batchBar.hidden = selectedIds.size === 0;
     batchCount.textContent = `已选 ${selectedIds.size} 个`;
-    const selectedVisible = visible.filter((entry) => selectedIds.has(entry.id)).length;
-    selectAll.checked = visible.length > 0 && selectedVisible === visible.length;
-    selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+    const selectedOnPage = paged.items.filter((entry) => selectedIds.has(entry.id)).length;
+    selectAll.checked = paged.items.length > 0 && selectedOnPage === paged.items.length;
+    selectAll.indeterminate = selectedOnPage > 0 && selectedOnPage < paged.items.length;
+
+    renderPagination(paged);
+  }
+
+  function goToEntryPage(page: number): void {
+    currentPage = page;
+    renderEntries();
+    entryList.scrollIntoView({ block: "start" });
+  }
+
+  function renderPagination(paged: PagedResult<WordEntry>): void {
+    const hasItems = paged.totalItems > 0;
+    entryPagination.hidden = !hasItems;
+    entryPageNumbers.replaceChildren();
+    if (!hasItems) {
+      entryPageInfo.textContent = "";
+      return;
+    }
+    entryPrevPageBtn.disabled = paged.page <= 1;
+    entryNextPageBtn.disabled = paged.page >= paged.totalPages;
+    entryPageInfo.textContent = `第 ${paged.page} / ${paged.totalPages} 页 · 共 ${paged.totalItems} 个词条`;
+    for (const item of pageNumbers(paged.page, paged.totalPages)) {
+      if (item === "ellipsis") {
+        entryPageNumbers.append(createElement("span", "page-ellipsis", "…"));
+        continue;
+      }
+      const button = makeButton(
+        String(item),
+        `button button-secondary button-sm page-number-btn${item === paged.page ? " is-current" : ""}`,
+        () => goToEntryPage(item),
+      );
+      button.setAttribute("aria-label", `第 ${item} 页`);
+      if (item === paged.page) {
+        button.setAttribute("aria-current", "page");
+        button.disabled = true;
+      }
+      entryPageNumbers.append(button);
+    }
+  }
+
+  function makeFavoriteButton(entry: WordEntry): HTMLButtonElement {
+    const favButton = makeButton(
+      entry.favorite ? "★" : "☆",
+      "fav-toggle-btn",
+      () => void toggleEntryFavorite(entry),
+    );
+    favButton.classList.toggle("is-favorite", entry.favorite);
+    favButton.title = entry.favorite ? "取消收藏" : "收藏";
+    favButton.setAttribute("aria-label", entry.favorite ? "取消收藏" : "收藏");
+    favButton.setAttribute("aria-pressed", String(entry.favorite));
+    return favButton;
+  }
+
+  function makeStatusBadge(entry: WordEntry): HTMLElement | null {
+    if (entry.enrichStatus !== "done") {
+      const badge = createElement("span", "enrich-badge", ENRICH_LABEL[entry.enrichStatus]);
+      badge.dataset.status = entry.enrichStatus;
+      return badge;
+    }
+    if (needsTranslation(entry)) {
+      const badge = createElement("span", "enrich-badge", "缺中文释义");
+      badge.dataset.status = "zh-pending";
+      return badge;
+    }
+    return null;
+  }
+
+  function makeMasterySelect(entry: WordEntry): HTMLSelectElement {
+    const masterySelect = createElement("select", "mastery-select");
+    masterySelect.setAttribute("aria-label", `「${entry.headword}」的熟记状态`);
+    masterySelect.title = "熟记状态";
+    for (const value of ["new", "mastered", "unknown"] as const) {
+      const option = createElement("option", undefined, MASTERY_LABEL[value]);
+      option.value = value;
+      masterySelect.append(option);
+    }
+    masterySelect.value = entry.mastery;
+    masterySelect.addEventListener("change", () => {
+      const value = masterySelect.value as Mastery;
+      if (value === entry.mastery) {
+        return;
+      }
+      void (async () => {
+        try {
+          await setEntryMastery(entry.id, value);
+          showToast(`「${entry.headword}」已标记为${MASTERY_LABEL[value]}`);
+        } catch (error) {
+          showToast(errorMessage(error));
+        }
+        await refresh();
+      })();
+    });
+    return masterySelect;
   }
 
   function renderEntryRow(entry: WordEntry): HTMLElement {
     const isSelected = selectedIds.has(entry.id);
     const row = createElement("div", `entry-row${isSelected ? " is-selected" : ""}`);
+    const top = createElement("div", "entry-card-top");
 
     const checkLabel = createElement("label", "entry-check");
     const checkbox = createElement("input");
@@ -321,17 +489,15 @@ export async function initWordbooksPanel(): Promise<void> {
       void refresh();
     });
     checkLabel.append(checkbox);
-    row.append(checkLabel);
+    top.append(checkLabel);
 
     const main = createElement("div", "entry-main");
     const head = createElement("div", "entry-head");
-    head.append(createElement("span", "entry-word", entry.headword));
-    if (entry.favorite) {
-      const star = createElement("span", "fav-star", "★");
-      star.title = "已收藏";
-      star.setAttribute("aria-label", "已收藏");
-      head.append(star);
-    }
+    const wordButton = makeButton(entry.headword, "entry-word-link", () =>
+      openEntryDetail(entry.id),
+    );
+    wordButton.title = `查看「${entry.headword}」的详细内容`;
+    head.append(wordButton, makeFavoriteButton(entry));
     const phonetic = primaryPhonetic(entry);
     if (phonetic) {
       head.append(createElement("span", "entry-phonetic", phonetic));
@@ -361,42 +527,147 @@ export async function initWordbooksPanel(): Promise<void> {
     if (entry.note) {
       main.append(createElement("p", "entry-note", `笔记：${entry.note}`));
     }
-    row.append(main);
+    top.append(main);
 
-    if (entry.enrichStatus !== "done") {
-      const enrichBadge = createElement("span", "enrich-badge", ENRICH_LABEL[entry.enrichStatus]);
-      enrichBadge.dataset.status = entry.enrichStatus;
-      row.append(enrichBadge);
-    } else if (needsTranslation(entry)) {
-      const zhBadge = createElement("span", "enrich-badge", "缺中文释义");
-      zhBadge.dataset.status = "zh-pending";
-      row.append(zhBadge);
+    const statusBadge = makeStatusBadge(entry);
+    if (statusBadge) {
+      top.append(statusBadge);
     }
 
-    const badge = createElement("span", "mastery-badge", MASTERY_LABEL[entry.mastery]);
-    badge.dataset.mastery = entry.mastery;
-    row.append(badge);
+    top.append(makeMasterySelect(entry));
 
     const actions = createElement("div", "row-actions");
-    if (isEnrichable(entry)) {
+    if (isEnrichable(entry) || needsTranslation(entry)) {
       actions.append(
         makeButton("补全", "button button-primary button-sm", () => void enrichSingleEntry(entry)),
-      );
-    } else if (needsTranslation(entry)) {
-      actions.append(
-        makeButton(
-          "补全中文",
-          "button button-primary button-sm",
-          () => void translateSingleEntry(entry),
-        ),
       );
     }
     actions.append(
       makeButton("编辑", "button button-secondary button-sm", () => openEntryDialog(entry)),
       makeButton("删除", "button button-danger button-sm", () => void removeEntry(entry)),
     );
-    row.append(actions);
+    row.append(top, actions);
     return row;
+  }
+
+  function openEntryDetail(entryId: string): void {
+    detailEntryId = entryId;
+    renderDetailView();
+    entryDetail.scrollIntoView({ block: "start" });
+  }
+
+  function renderDetailView(): void {
+    const entry = detailEntryId
+      ? entriesCache.find((item) => item.id === detailEntryId)
+      : undefined;
+    if (detailEntryId && !entry) {
+      // The entry was deleted (or left this collection) — back to the list.
+      detailEntryId = null;
+    }
+    const open = entry !== undefined;
+    entryListView.hidden = open;
+    entryDetail.hidden = !open;
+    if (!entry) {
+      return;
+    }
+
+    entryDetailCard.replaceChildren();
+
+    const titleRow = createElement("div", "detail-title-row");
+    titleRow.append(createElement("h3", "detail-word", entry.headword));
+    titleRow.append(makeFavoriteButton(entry));
+    const phonetic = primaryPhonetic(entry);
+    if (phonetic) {
+      titleRow.append(createElement("span", "entry-phonetic", phonetic));
+    }
+    for (const pos of [...new Set(entry.senses.map((s) => s.partOfSpeech).filter(Boolean))]) {
+      titleRow.append(createElement("span", "entry-pos", pos));
+    }
+    entryDetailCard.append(titleRow);
+
+    const controls = createElement("div", "detail-controls");
+    controls.append(createElement("span", "detail-controls-label", "学习状态"));
+    controls.append(makeMasterySelect(entry));
+    const badge = makeStatusBadge(entry);
+    if (badge) {
+      controls.append(badge);
+    }
+    entryDetailCard.append(controls);
+
+    if (entry.senses.length === 0) {
+      entryDetailCard.append(
+        createElement(
+          "p",
+          "study-no-info",
+          "暂无释义信息。联网后可点击下方「补全」补全词性、音标与释义，或点「编辑词条」手工填写。",
+        ),
+      );
+    } else {
+      for (const sense of entry.senses) {
+        const block = createElement("div", "study-sense");
+        const senseHead = createElement("div", "study-sense-head");
+        if (sense.partOfSpeech) {
+          senseHead.append(createElement("span", "entry-pos", sense.partOfSpeech));
+        }
+        if (sense.phonetic) {
+          senseHead.append(createElement("span", "entry-phonetic", sense.phonetic));
+        }
+        if (senseHead.childNodes.length > 0) {
+          block.append(senseHead);
+        }
+
+        const zhList = senseDefinitionsZh(sense).filter(Boolean);
+        const enList = sense.definitions;
+        const addList = (items: string[], className: string) => {
+          if (items.length === 0) {
+            return;
+          }
+          const list = createElement("ul", className);
+          for (const item of items) {
+            list.append(createElement("li", undefined, item));
+          }
+          block.append(list);
+        };
+        if (zhList.length > 0) {
+          addList(zhList, "study-defs");
+          addList(enList, "study-defs study-defs-en");
+        } else {
+          addList(enList, "study-defs");
+        }
+        addList(sense.examples, "study-examples");
+        entryDetailCard.append(block);
+      }
+    }
+
+    if (entry.note) {
+      entryDetailCard.append(createElement("p", "entry-note", `笔记：${entry.note}`));
+    }
+
+    const formatDate = (timestamp: number) =>
+      new Date(timestamp).toLocaleDateString("zh-CN", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      });
+    entryDetailCard.append(
+      createElement(
+        "p",
+        "detail-meta",
+        `${entry.source === "manual" ? "手工添加" : "导入"} · 创建于 ${formatDate(entry.createdAt)} · 更新于 ${formatDate(entry.updatedAt)}`,
+      ),
+    );
+
+    const actions = createElement("div", "detail-actions");
+    if (isEnrichable(entry) || needsTranslation(entry)) {
+      actions.append(
+        makeButton("补全", "button button-primary button-sm", () => void enrichSingleEntry(entry)),
+      );
+    }
+    actions.append(
+      makeButton("编辑词条", "button button-secondary button-sm", () => openEntryDialog(entry)),
+      makeButton("删除词条", "button button-danger button-sm", () => void removeEntry(entry)),
+    );
+    entryDetailCard.append(actions);
   }
 
   function renderCurrentBook(): void {
@@ -406,32 +677,35 @@ export async function initWordbooksPanel(): Promise<void> {
       return;
     }
     currentBookName.textContent = current.wordbook.name;
+    const isSystemBook = current.wordbook.systemKind !== undefined;
+    newEntryBtn.disabled = isSystemBook;
+    newEntryBtn.title = isSystemBook
+      ? "收藏 / 熟记 / 陌生为系统单词本，内容按标记自动汇总，请切换到普通单词本新增"
+      : "";
     const desc = current.wordbook.description ? ` · ${current.wordbook.description}` : "";
-    currentBookMeta.textContent = `共 ${current.entryCount} 个词条 · 未熟记 ${current.unmasteredCount} · 已熟记 ${current.entryCount - current.unmasteredCount}${desc}`;
+    currentBookMeta.textContent = `共 ${current.entryCount} 个词条 · 未熟记 ${current.unmasteredCount} · 熟记 ${current.entryCount - current.unmasteredCount}${desc}`;
     renderEnrichBar();
     renderEntries();
+    renderDetailView();
   }
 
   let enriching = false;
-  let translating = false;
 
   function renderEnrichBar(): void {
     const pendingTargets = selectEnrichTargets(entriesCache, "pending");
     const notFoundTargets = selectEnrichTargets(entriesCache, "retry-not-found");
-    enrichBtn.textContent =
-      pendingTargets.length > 0 ? `联网补全（${pendingTargets.length}）` : "联网补全词条";
-    enrichBtn.disabled = enriching || translating || pendingTargets.length === 0;
+    const translationTargets = selectTranslationTargets(entriesCache);
+    const totalTargets = pendingTargets.length + translationTargets.length;
+    enrichBtn.textContent = totalTargets > 0 ? `联网补全（${totalTargets}）` : "联网补全词条";
+    enrichBtn.title =
+      pendingTargets.length > 0 && translationTargets.length > 0
+        ? `补全 ${pendingTargets.length} 个词条信息，并为 ${translationTargets.length} 个词条补上中文释义`
+        : "";
+    enrichBtn.disabled = enriching || totalTargets === 0;
     retryNotfoundBtn.hidden = notFoundTargets.length === 0;
     retryNotfoundBtn.textContent = `重新查询未找到（${notFoundTargets.length}）`;
-    retryNotfoundBtn.disabled = enriching || translating;
-    const translationTargets = selectTranslationTargets(entriesCache);
-    const missingLines = translationTargets.reduce((sum, entry) => sum + missingZhCount(entry), 0);
-    translateBtn.textContent =
-      translationTargets.length > 0
-        ? `补全中文释义（${translationTargets.length} 个词条 · ${missingLines} 条）`
-        : "补全中文释义";
-    translateBtn.disabled = translating || enriching || translationTargets.length === 0;
-    if (!enriching && !translating) {
+    retryNotfoundBtn.disabled = enriching;
+    if (!enriching) {
       if (!navigator.onLine) {
         enrichStatusText.textContent = "当前离线，联网后可补全词条信息";
       } else if (
@@ -470,21 +744,49 @@ export async function initWordbooksPanel(): Promise<void> {
       showToast("当前离线，联网后可补全词条信息");
       return;
     }
-    const targets = selectEnrichTargets(entriesCache, mode);
-    if (targets.length === 0) {
+    const enrichTargets = selectEnrichTargets(entriesCache, mode);
+    // Merged into 联网补全： entries with English senses but no Chinese ones
+    // are translated in the same run (disjoint from enrichTargets).
+    const translationTargets = selectTranslationTargets(entriesCache);
+    const total = enrichTargets.length + translationTargets.length;
+    if (total === 0) {
       showToast("没有可补全的词条");
       return;
     }
     enriching = true;
     renderEnrichBar();
-    enrichStatusText.textContent = `正在补全 0/${targets.length}…`;
+    enrichStatusText.textContent = `正在补全 0/${total}…`;
     try {
-      const summary = await enrichEntries(targets, {
-        onProgress: (processedCount, totalCount) => {
-          enrichStatusText.textContent = `正在补全 ${processedCount}/${totalCount}…`;
-        },
-      });
-      const message = summarizeEnrichment(summary);
+      const emptySummary = { done: 0, cached: 0, notFound: 0, failed: 0, skipped: 0 };
+      const summary =
+        enrichTargets.length > 0
+          ? await enrichEntries(enrichTargets, {
+              onProgress: (processedCount) => {
+                enrichStatusText.textContent = `正在补全词条信息 ${processedCount}/${total}…`;
+              },
+            })
+          : emptySummary;
+      const translateSummary =
+        translationTargets.length > 0
+          ? await translateEntries(translationTargets, {
+              onProgress: (processedCount) => {
+                enrichStatusText.textContent = `正在补全中文释义 ${
+                  enrichTargets.length + processedCount
+                }/${total}…`;
+              },
+            })
+          : { translatedEntries: 0, translatedLines: 0, failedLines: 0, skipped: 0 };
+
+      let message = enrichTargets.length > 0 ? summarizeEnrichment(summary) : "";
+      if (translateSummary.translatedLines > 0) {
+        message += `${message ? "；" : "补全完成："}中文释义 ${translateSummary.translatedLines} 条`;
+      }
+      if (translateSummary.failedLines > 0) {
+        message += `${message ? "；" : "补全完成："}中文翻译失败 ${translateSummary.failedLines} 条可稍后重试`;
+      }
+      if (!message) {
+        message = "没有可补全的词条";
+      }
       enrichStatusText.textContent = message;
       showToast(message);
     } catch (error) {
@@ -507,15 +809,27 @@ export async function initWordbooksPanel(): Promise<void> {
     }
     enriching = true;
     renderEnrichBar();
-    enrichStatusText.textContent = `正在补全「${entry.headword}」…`;
+    const enrichable = isEnrichable(entry);
+    enrichStatusText.textContent = enrichable
+      ? `正在补全「${entry.headword}」…`
+      : `正在补全「${entry.headword}」的中文释义…`;
     try {
-      const summary = await enrichEntries([entry]);
-      const message =
-        summary.done + summary.cached > 0
-          ? `「${entry.headword}」补全完成`
-          : summary.notFound > 0
-            ? `「${entry.headword}」未在词典中找到，可手工填写`
-            : `「${entry.headword}」补全失败，请稍后重试`;
+      let message: string;
+      if (enrichable) {
+        const summary = await enrichEntries([entry]);
+        message =
+          summary.done + summary.cached > 0
+            ? `「${entry.headword}」补全完成`
+            : summary.notFound > 0
+              ? `「${entry.headword}」未在词典中找到，可手工填写`
+              : `「${entry.headword}」补全失败，请稍后重试`;
+      } else {
+        const summary = await translateEntries([entry]);
+        message =
+          summary.translatedLines > 0
+            ? `「${entry.headword}」中文释义已补全（${summary.translatedLines} 条）`
+            : `「${entry.headword}」中文翻译失败，请稍后重试`;
+      }
       enrichStatusText.textContent = message;
       showToast(message);
     } catch (error) {
@@ -549,11 +863,16 @@ export async function initWordbooksPanel(): Promise<void> {
     try {
       books = await listWordbooksWithStats();
       if (!books.some((item) => item.wordbook.id === currentId)) {
-        currentId = books[0]?.wordbook.id ?? null;
+        // Default to an ordinary book; system books are opened explicitly.
+        currentId = books.find((item) => !item.wordbook.systemKind)?.wordbook.id ?? null;
         selectedIds.clear();
+        currentPage = 1;
+        revealEntryId = null;
+        detailEntryId = null;
         persistCurrent();
       }
-      entriesCache = currentId ? await listEntriesByWordbook(currentId) : [];
+      const current = currentBook();
+      entriesCache = current ? await listEntriesForBook(current.wordbook) : [];
       const entryIds = new Set(entriesCache.map((entry) => entry.id));
       for (const id of [...selectedIds]) {
         if (!entryIds.has(id)) {
@@ -577,6 +896,9 @@ export async function initWordbooksPanel(): Promise<void> {
     selectedIds.clear();
     query = "";
     entrySearch.value = "";
+    currentPage = 1;
+    revealEntryId = null;
+    detailEntryId = null;
     persistCurrent();
     await refresh();
     showToast("已切换单词本");
@@ -609,71 +931,6 @@ export async function initWordbooksPanel(): Promise<void> {
       showToast(errorMessage(error));
     }
     await refresh();
-  }
-
-  async function runTranslation(): Promise<void> {
-    if (translating || enriching) {
-      return;
-    }
-    if (!navigator.onLine) {
-      showToast("当前离线，联网后可补全中文释义");
-      return;
-    }
-    const targets = selectTranslationTargets(entriesCache);
-    if (targets.length === 0) {
-      showToast("没有缺中文释义的词条");
-      return;
-    }
-    translating = true;
-    renderEnrichBar();
-    enrichStatusText.textContent = `正在补全中文释义 0/${targets.length}…`;
-    try {
-      const summary = await translateEntries(targets, {
-        onProgress: (processedCount, totalCount) => {
-          enrichStatusText.textContent = `正在补全中文释义 ${processedCount}/${totalCount}…`;
-        },
-      });
-      const message = `中文释义补全完成：翻译 ${summary.translatedLines} 条（${summary.translatedEntries} 个词条）${
-        summary.failedLines > 0 ? `，失败 ${summary.failedLines} 条可稍后重试` : ""
-      }`;
-      enrichStatusText.textContent = message;
-      showToast(message);
-    } catch (error) {
-      console.error("Translation failed", error);
-      enrichStatusText.textContent = "中文释义补全失败，请稍后重试";
-      showToast("中文释义补全失败，请稍后重试");
-    } finally {
-      translating = false;
-      await refresh();
-    }
-  }
-
-  async function translateSingleEntry(entry: WordEntry): Promise<void> {
-    if (translating || enriching) {
-      return;
-    }
-    if (!navigator.onLine) {
-      showToast("当前离线，联网后可补全中文释义");
-      return;
-    }
-    translating = true;
-    renderEnrichBar();
-    enrichStatusText.textContent = `正在补全「${entry.headword}」的中文释义…`;
-    try {
-      const summary = await translateEntries([entry]);
-      const message =
-        summary.translatedLines > 0
-          ? `「${entry.headword}」中文释义已补全（${summary.translatedLines} 条）`
-          : `「${entry.headword}」中文释义翻译失败，请稍后重试`;
-      enrichStatusText.textContent = message;
-      showToast(message);
-    } catch (error) {
-      console.error("Translation failed", error);
-      showToast(`「${entry.headword}」中文释义补全失败，请稍后重试`);
-    } finally {
-      translating = false;
-      await refresh();
-    }
   }
 
   /* ----------------------------- Entry actions ----------------------------- */
@@ -783,6 +1040,16 @@ export async function initWordbooksPanel(): Promise<void> {
     openDialog(entryDialog, headwordInput);
   }
 
+  async function toggleEntryFavorite(entry: WordEntry): Promise<void> {
+    try {
+      await setEntryFavorite(entry.id, !entry.favorite);
+    } catch (error) {
+      showToast(errorMessage(error));
+      return;
+    }
+    await refresh();
+  }
+
   async function removeEntry(entry: WordEntry): Promise<void> {
     const confirmed = await askConfirm(
       "删除词条",
@@ -830,6 +1097,9 @@ export async function initWordbooksPanel(): Promise<void> {
             return createWordbook(wordbookNameInput.value, wordbookDescriptionInput.value);
           })();
           currentId = created.id;
+          currentPage = 1;
+          revealEntryId = null;
+          detailEntryId = null;
           persistCurrent();
           showToast(`已新建单词本「${created.name}」`);
         }
@@ -851,16 +1121,17 @@ export async function initWordbooksPanel(): Promise<void> {
     openEntryDialog(null),
   );
   enrichBtn.addEventListener("click", () => void runEnrichment("pending"));
-  translateBtn.addEventListener("click", () => void runTranslation());
   retryNotfoundBtn.addEventListener("click", () => void runEnrichment("retry-not-found"));
   window.addEventListener("online", renderEnrichBar);
   window.addEventListener("offline", renderEnrichBar);
   entrySearch.addEventListener("input", () => {
     query = entrySearch.value;
+    currentPage = 1;
     renderEntries();
   });
   entrySort.addEventListener("change", () => {
     sort = (entrySort.value as EntrySortMode) || "headword";
+    currentPage = 1;
     renderEntries();
   });
   getElement<HTMLButtonElement>("#entry-cancel").addEventListener("click", () =>
@@ -873,6 +1144,10 @@ export async function initWordbooksPanel(): Promise<void> {
         showToast("请先选择单词本");
         return;
       }
+      if (currentBook()?.wordbook.systemKind) {
+        showToast("系统单词本按标记自动汇总，请切换到普通单词本新增");
+        return;
+      }
       const input = {
         headword: headwordInput.value,
         senses: collectSenses(),
@@ -881,9 +1156,18 @@ export async function initWordbooksPanel(): Promise<void> {
       try {
         if (editingEntryId) {
           await updateEntry(editingEntryId, input);
+          revealEntryId = editingEntryId;
           showToast("词条已更新");
         } else {
-          await createEntry(currentId, input);
+          const created = await createEntry(currentId, input);
+          // Make the new entry visible wherever sorting placed it: clear
+          // filters that could hide it and jump to its page on render.
+          query = "";
+          entrySearch.value = "";
+          favoriteOnly = false;
+          favoriteOnlyToggle.checked = false;
+          revealEntryId = created.id;
+          currentPage = 1;
           showToast(`已添加「${input.headword.trim()}」`);
         }
         entryDialog.close();
@@ -895,8 +1179,14 @@ export async function initWordbooksPanel(): Promise<void> {
     })();
   });
 
+  favoriteOnlyToggle.addEventListener("change", () => {
+    favoriteOnly = favoriteOnlyToggle.checked;
+    currentPage = 1;
+    renderEntries();
+  });
+
   selectAll.addEventListener("change", () => {
-    for (const entry of visibleEntries()) {
+    for (const entry of currentPageEntries) {
       if (selectAll.checked) {
         selectedIds.add(entry.id);
       } else {
@@ -929,6 +1219,28 @@ export async function initWordbooksPanel(): Promise<void> {
       }
       await refresh();
     })();
+  });
+
+  entryPageSizeSelect.value = String(pageSize);
+  entryPageSizeSelect.addEventListener("change", () => {
+    const nextSize = Number(entryPageSizeSelect.value) || DEFAULT_ENTRY_PAGE_SIZE;
+    const firstIndex = (currentPage - 1) * pageSize;
+    pageSize = nextSize;
+    currentPage = Math.floor(firstIndex / pageSize) + 1;
+    try {
+      window.localStorage.setItem(ENTRY_PAGE_SIZE_KEY, String(pageSize));
+    } catch {
+      // Page size preference is best-effort.
+    }
+    renderEntries();
+  });
+  entryPrevPageBtn.addEventListener("click", () => goToEntryPage(currentPage - 1));
+  entryNextPageBtn.addEventListener("click", () => goToEntryPage(currentPage + 1));
+
+  detailBackBtn.addEventListener("click", () => {
+    detailEntryId = null;
+    renderDetailView();
+    entryList.scrollIntoView({ block: "start" });
   });
 
   getElement<HTMLButtonElement>("#batch-cancel-btn").addEventListener("click", () => {

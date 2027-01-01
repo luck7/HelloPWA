@@ -351,4 +351,45 @@ describe("schema upgrade", () => {
     await closeVocabDatabase({ name, version: 5 });
     await deleteVocabDatabase(name);
   });
+
+  it("backfills review fields at v6", async () => {
+    const name = "easy-vocab-review-test";
+
+    const dbV5 = await openVocabDatabase({ name, version: 5 });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = dbV5.transaction("entries", "readwrite");
+      transaction.objectStore("entries").put({
+        id: "entry-1",
+        wordbookId: "book-1",
+        headword: "apple",
+        normalizedHeadword: "apple",
+        senses: [],
+        enrichStatus: "pending",
+        dictSource: null,
+        note: "",
+        mastery: "unknown",
+        favorite: true,
+        source: "import",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    await closeVocabDatabase({ name, version: 5 });
+
+    const dbV6 = await openVocabDatabase({ name, version: 6 });
+    const record = (await new Promise<unknown>((resolve, reject) => {
+      const request = dbV6.transaction("entries", "readonly").objectStore("entries").get("entry-1");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    })) as Record<string, unknown>;
+    expect(record.reviewCount).toBe(0);
+    expect(record.lastReviewedAt).toBeNull();
+    expect(record.mastery).toBe("unknown");
+    expect(record.favorite).toBe(true);
+
+    await closeVocabDatabase({ name, version: 6 });
+    await deleteVocabDatabase(name);
+  });
 });

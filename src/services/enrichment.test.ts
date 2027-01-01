@@ -6,6 +6,7 @@ import { DB_NAME, type Sense } from "../db/schema";
 import type { DictionaryProvider, LookupResult } from "./dictionary";
 import type { TranslationProvider } from "./translation";
 import {
+  enrichAndTranslateWordbook,
   enrichEntries,
   enrichWordbook,
   selectEnrichTargets,
@@ -347,5 +348,53 @@ describe("Chinese definition completion", () => {
     });
     expect(summary.translatedLines).toBe(1);
     expect((await getEntry(entry.id))?.senses[0]?.definitionsZh).toEqual(["苹果"]);
+  });
+});
+
+describe("enrichAndTranslateWordbook (merged run)", () => {
+  it("enriches pending entries and translates existing English-only entries in one run", async () => {
+    const book = await createWordbook("合并本");
+    // Pending: no senses yet -> dictionary fills English + translation fills Chinese.
+    const pending = await createEntry(book.id, { headword: "apple" });
+    // English-only: senses exist, Chinese missing -> translation fills it.
+    const englishOnly = await createEntry(book.id, {
+      headword: "banana",
+      senses: [
+        {
+          partOfSpeech: "noun",
+          phonetic: "/bəˈnɑː.nə/",
+          definitions: ["A long yellow fruit."],
+          examples: [],
+        },
+      ],
+    });
+
+    const provider = fakeProvider("fake", () => ({ status: "found", senses: APPLE_SENSES }));
+    const translator = {
+      id: "fake-zh",
+      label: "fake-zh",
+      translate: vi.fn(async (text: string) => `译:${text}`),
+    };
+
+    const { enrich, translate } = await enrichAndTranslateWordbook(book.id, {
+      providers: [provider],
+      translationProviders: [translator],
+      delayMs: 0,
+    });
+
+    expect(enrich.done).toBe(1);
+    expect(translate.translatedEntries).toBe(1);
+    // Only banana's line is counted here; apple's Chinese was filled during
+    // the enrich phase itself.
+    expect(translate.translatedLines).toBe(1);
+
+    const apple = await getEntry(pending.id);
+    expect(apple?.enrichStatus).toBe("done");
+    expect(apple?.senses[0]?.definitionsZh).toEqual(["译:A sweet fruit."]);
+
+    const banana = await getEntry(englishOnly.id);
+    expect(banana?.senses[0]?.definitionsZh).toEqual(["译:A long yellow fruit."]);
+    // English senses untouched by the translation phase.
+    expect(banana?.senses[0]?.definitions).toEqual(["A long yellow fruit."]);
   });
 });

@@ -100,9 +100,6 @@
               <button id="enrich-btn" class="button button-secondary button-sm" type="button">
                 联网补全词条
               </button>
-              <button id="translate-btn" class="button button-secondary button-sm" type="button">
-                补全中文释义
-              </button>
               <button
                 id="retry-notfound-btn"
                 class="button button-secondary button-sm"
@@ -114,52 +111,106 @@
               <span id="enrich-status" class="enrich-status" role="status"></span>
             </div>
 
-            <div class="toolbar">
-              <label class="search-field">
-                <span class="visually-hidden">按单词或释义搜索</span>
-                <input
-                  id="entry-search"
-                  class="input"
-                  type="search"
-                  placeholder="搜索单词或释义…"
-                  autocomplete="off"
-                />
-              </label>
-              <label class="sort-field">
-                <span>排序</span>
-                <select id="entry-sort" class="input">
-                  <option value="headword">按字母</option>
-                  <option value="createdAt">按创建时间（最新优先）</option>
-                </select>
-              </label>
+            <div id="entry-list-view">
+              <div class="toolbar">
+                <label class="search-field">
+                  <span class="visually-hidden">按单词或释义搜索</span>
+                  <input
+                    id="entry-search"
+                    class="input"
+                    type="search"
+                    placeholder="搜索单词或释义…"
+                    autocomplete="off"
+                  />
+                </label>
+                <label class="sort-field">
+                  <span>排序</span>
+                  <select id="entry-sort" class="input">
+                    <option value="headword">按字母</option>
+                    <option value="createdAt">按创建时间（最新优先）</option>
+                  </select>
+                </label>
+              </div>
+
+              <div id="batch-bar" class="batch-bar" hidden>
+                <span id="batch-count">已选 0 个</span>
+                <button id="batch-delete-btn" class="button button-danger button-sm" type="button">
+                  批量删除
+                </button>
+                <button
+                  id="batch-cancel-btn"
+                  class="button button-secondary button-sm"
+                  type="button"
+                >
+                  取消选择
+                </button>
+              </div>
+
+              <div class="entry-list-head">
+                <label class="select-all">
+                  <input id="select-all-entries" type="checkbox" />
+                  <span>全选本页</span>
+                </label>
+                <label class="select-all">
+                  <input id="favorite-only-toggle" type="checkbox" />
+                  <span>仅看收藏</span>
+                </label>
+                <span class="entry-list-hint"
+                  >点击单词查看详细内容；可直接标记熟记/陌生、收藏，或联网补全词性、音标、释义与例句</span
+                >
+              </div>
+
+              <div id="entry-list" class="entry-list" aria-label="词条列表"></div>
+
+              <div id="entry-pagination" class="entry-pagination" hidden>
+                <label class="page-size-field">
+                  <span>每页</span>
+                  <select id="entry-page-size" class="input">
+                    <option value="10">10</option>
+                    <option value="20" selected>20</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                  </select>
+                  <span>个</span>
+                </label>
+                <div class="pagination-controls">
+                  <button
+                    id="entry-prev-page"
+                    class="button button-secondary button-sm"
+                    type="button"
+                  >
+                    上一页
+                  </button>
+                  <nav id="entry-page-numbers" class="page-numbers" aria-label="词条分页"></nav>
+                  <button
+                    id="entry-next-page"
+                    class="button button-secondary button-sm"
+                    type="button"
+                  >
+                    下一页
+                  </button>
+                </div>
+                <span id="entry-page-info" class="entry-page-info" role="status"></span>
+              </div>
+
+              <div id="entry-empty" class="empty-state" hidden>
+                <span class="feature-icon" aria-hidden="true">词</span>
+                <h2>这个单词本还是空的</h2>
+                <p>点击「新增单词」手工添加第一条，或使用下方导入区批量导入。</p>
+              </div>
             </div>
 
-            <div id="batch-bar" class="batch-bar" hidden>
-              <span id="batch-count">已选 0 个</span>
-              <button id="batch-delete-btn" class="button button-danger button-sm" type="button">
-                批量删除
-              </button>
-              <button id="batch-cancel-btn" class="button button-secondary button-sm" type="button">
-                取消选择
-              </button>
-            </div>
-
-            <div class="entry-list-head">
-              <label class="select-all">
-                <input id="select-all-entries" type="checkbox" />
-                <span>全选本页</span>
-              </label>
-              <span class="entry-list-hint"
-                >可一键联网补全词性、音标、释义与例句；熟记标记在 M4 提供</span
-              >
-            </div>
-
-            <div id="entry-list" class="entry-list" aria-label="词条列表"></div>
-
-            <div id="entry-empty" class="empty-state" hidden>
-              <span class="feature-icon" aria-hidden="true">词</span>
-              <h2>这个单词本还是空的</h2>
-              <p>点击「新增单词」手工添加第一条，或使用下方导入区批量导入。</p>
+            <div id="entry-detail" hidden>
+              <div class="detail-topbar">
+                <button
+                  id="entry-detail-back"
+                  class="button button-secondary button-sm"
+                  type="button"
+                >
+                  ← 返回列表
+                </button>
+              </div>
+              <article id="entry-detail-card" class="entry-detail-card"></article>
             </div>
           </section>
 
@@ -259,14 +310,136 @@
             <p class="eyebrow">STUDY</p>
             <h1>背单词</h1>
             <p class="lead">
-              选择一本单词本开始背诵，按「熟记 / 陌生」标记掌握程度，并收藏重点单词。
+              选择单词本与筛选范围开始背诵：点击卡片翻面查看释义，再标记「熟记 /
+              陌生」，并可收藏重点单词。
             </p>
           </div>
 
-          <div class="empty-state">
-            <span class="feature-icon" aria-hidden="true">背</span>
-            <h2>尚未开始</h2>
-            <p>背诵模式将在后续阶段（M4）推出；先在「单词本」中整理好你的单词与词条。</p>
+          <div id="study-setup">
+            <div class="study-controls">
+              <div class="form-field">
+                <label for="study-book-select">单词本</label>
+                <select id="study-book-select" class="input"></select>
+              </div>
+              <div class="form-field">
+                <label for="study-filter">筛选范围</label>
+                <select id="study-filter" class="input">
+                  <option value="all">全部</option>
+                  <option value="unknown">陌生</option>
+                  <option value="unmastered">未熟记</option>
+                  <option value="favorite">收藏</option>
+                </select>
+              </div>
+              <div class="study-setup-actions">
+                <button id="study-start-btn" class="button button-primary" type="button">
+                  开始背单词
+                </button>
+                <button id="study-resume-btn" class="button button-secondary" type="button" hidden>
+                  继续上次背诵
+                </button>
+              </div>
+              <p id="study-setup-hint" class="db-status" role="status"></p>
+            </div>
+
+            <div id="study-empty-books" class="empty-state" hidden>
+              <span class="feature-icon" aria-hidden="true">背</span>
+              <h2>还没有单词本</h2>
+              <p>先在「单词本」中创建单词本并添加或导入单词，就能在这里开始背诵。</p>
+              <p><a class="button button-primary" href="#wordbooks">去创建单词本</a></p>
+            </div>
+          </div>
+
+          <div id="study-session" hidden>
+            <div class="section-head study-session-head">
+              <div>
+                <h2 id="study-session-title">背单词</h2>
+                <p id="study-session-meta" class="db-status"></p>
+              </div>
+              <button id="study-quit-btn" class="button button-secondary button-sm" type="button">
+                退出（进度已保存）
+              </button>
+            </div>
+
+            <div class="study-progress">
+              <div id="study-progress-bar"></div>
+            </div>
+            <p id="study-progress-text" class="db-status" role="status"></p>
+
+            <div
+              id="study-card"
+              class="study-card"
+              tabindex="0"
+              role="button"
+              aria-label="背单词卡片，点击翻面"
+            >
+              <div id="study-card-front" class="study-card-face"></div>
+              <div id="study-card-back" class="study-card-face" hidden></div>
+            </div>
+
+            <div id="study-actions" class="study-actions" hidden>
+              <button id="study-mark-unknown" class="button button-mark-unknown" type="button">
+                陌生
+              </button>
+              <button
+                id="study-toggle-favorite"
+                class="button button-secondary"
+                type="button"
+                aria-pressed="false"
+              >
+                ☆ 收藏
+              </button>
+              <button id="study-mark-mastered" class="button button-primary" type="button">
+                熟记
+              </button>
+            </div>
+
+            <div class="study-nav-row">
+              <button id="study-prev-btn" class="button button-secondary button-sm" type="button">
+                上一词
+              </button>
+              <span id="study-session-stats" class="enrich-status" role="status"></span>
+              <button id="study-next-btn" class="button button-secondary button-sm" type="button">
+                下一词
+              </button>
+            </div>
+          </div>
+
+          <div id="study-summary" hidden>
+            <div class="empty-state study-summary-card">
+              <span class="feature-icon" aria-hidden="true">✓</span>
+              <h2>本次背诵完成</h2>
+              <div class="summary-stats">
+                <div class="summary-stat">
+                  <span class="summary-stat-value" id="summary-total">0</span>
+                  <span class="summary-stat-label">本次卡片</span>
+                </div>
+                <div class="summary-stat">
+                  <span class="summary-stat-value" id="summary-marked">0</span>
+                  <span class="summary-stat-label">已标记</span>
+                </div>
+                <div class="summary-stat">
+                  <span class="summary-stat-value is-mastered" id="summary-mastered">0</span>
+                  <span class="summary-stat-label">熟记</span>
+                </div>
+                <div class="summary-stat">
+                  <span class="summary-stat-value is-unknown" id="summary-unknown">0</span>
+                  <span class="summary-stat-label">陌生</span>
+                </div>
+                <div class="summary-stat">
+                  <span class="summary-stat-value" id="summary-favorite">0</span>
+                  <span class="summary-stat-label">队列中收藏</span>
+                </div>
+              </div>
+              <div class="actions study-summary-actions">
+                <button id="study-restart-btn" class="button button-primary" type="button">
+                  再背一次
+                </button>
+                <button id="study-back-btn" class="button button-secondary" type="button">
+                  返回设置
+                </button>
+                <a class="button button-secondary" href="#wordbooks">返回单词本</a>
+              </div>
+            </div>
           </div>
         </section>
 
