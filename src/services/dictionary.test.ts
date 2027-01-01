@@ -32,12 +32,14 @@ describe("parseFreeDictionaryResponse", () => {
         partOfSpeech: "noun",
         phonetic: "/ˈæp.əl/",
         definitions: ["A sweet fruit.", "The tree that bears it."],
+        definitionsZh: [],
         examples: ["An apple a day."],
       },
       {
         partOfSpeech: "verb",
         phonetic: "",
         definitions: ["To pick apples."],
+        definitionsZh: [],
         examples: [],
       },
     ]);

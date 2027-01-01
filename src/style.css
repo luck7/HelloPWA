@@ -1184,3 +1184,11 @@ textarea.input {
     color: #fca5a5;
   }
 }
+
+.entry-defs-en {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}

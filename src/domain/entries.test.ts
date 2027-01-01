@@ -4,8 +4,11 @@ import {
   cleanSenses,
   entryMatchesQuery,
   flattenDefinitions,
+  flattenDefinitionsZh,
   isEnrichable,
   isUnmastered,
+  missingZhCount,
+  needsTranslation,
   primaryPhonetic,
   sortEntries,
   splitLines,
@@ -153,7 +156,56 @@ describe("sense helpers", () => {
         { partOfSpeech: " ", phonetic: "", definitions: [], examples: [] },
         { partOfSpeech: " n. ", phonetic: " /x/ ", definitions: [" 苹果 ", ""], examples: [] },
       ]),
-    ).toEqual([{ partOfSpeech: "n.", phonetic: "/x/", definitions: ["苹果"], examples: [] }]);
+    ).toEqual([
+      {
+        partOfSpeech: "n.",
+        phonetic: "/x/",
+        definitions: ["苹果"],
+        definitionsZh: [],
+        examples: [],
+      },
+    ]);
     expect(cleanSenses(undefined)).toEqual([]);
+  });
+});
+
+describe("Chinese definition helpers", () => {
+  const sense = (definitions: string[], definitionsZh?: string[]) => ({
+    partOfSpeech: "n.",
+    phonetic: "",
+    definitions,
+    definitionsZh,
+    examples: [],
+  });
+
+  it("counts definitions without a Chinese translation", () => {
+    const entry = makeEntry({ senses: [sense(["apple", "fruit"], ["苹果"])] });
+    expect(missingZhCount(entry)).toBe(1);
+    expect(needsTranslation(entry)).toBe(true);
+  });
+
+  it("treats missing definitionsZh as fully untranslated", () => {
+    const entry = makeEntry({ senses: [sense(["apple", "fruit"])] });
+    expect(missingZhCount(entry)).toBe(2);
+    expect(flattenDefinitionsZh(entry)).toEqual([]);
+  });
+
+  it("needs no translation when every definition has Chinese", () => {
+    const entry = makeEntry({ senses: [sense(["apple"], ["苹果"])] });
+    expect(missingZhCount(entry)).toBe(0);
+    expect(needsTranslation(entry)).toBe(false);
+    expect(flattenDefinitionsZh(entry)).toEqual(["苹果"]);
+  });
+
+  it("cleanSenses keeps trimmed Chinese definitions", () => {
+    expect(cleanSenses([sense(["apple"], [" 苹果 "])])).toEqual([
+      {
+        partOfSpeech: "n.",
+        phonetic: "",
+        definitions: ["apple"],
+        definitionsZh: ["苹果"],
+        examples: [],
+      },
+    ]);
   });
 });

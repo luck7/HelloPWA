@@ -4,7 +4,14 @@ import { closeVocabDatabase, deleteVocabDatabase, getRecord, putRecord } from ".
 import { buildEntry, createEntry, createWordbook, getEntry } from "../db/repositories";
 import { DB_NAME, type Sense } from "../db/schema";
 import type { DictionaryProvider, LookupResult } from "./dictionary";
-import { enrichEntries, enrichWordbook, selectEnrichTargets } from "./enrichment";
+import type { TranslationProvider } from "./translation";
+import {
+  enrichEntries,
+  enrichWordbook,
+  selectEnrichTargets,
+  selectTranslationTargets,
+  translateEntries,
+} from "./enrichment";
 
 // Node has no IndexedDB; point the global at the in-memory implementation.
 globalThis.indexedDB = new FakeIDBFactory() as unknown as IDBFactory;
@@ -28,6 +35,7 @@ const APPLE_SENSES: Sense[] = [
     partOfSpeech: "noun",
     phonetic: "/ˈæp.əl/",
     definitions: ["A sweet fruit."],
+    definitionsZh: [],
     examples: ["An apple a day."],
   },
 ];
@@ -53,7 +61,11 @@ describe("enrichEntries", () => {
       sourceUrl: "https://example.test/apple",
     }));
 
-    const summary = await enrichEntries([entry], { providers: [provider], delayMs: 0 });
+    const summary = await enrichEntries([entry], {
+      providers: [provider],
+      delayMs: 0,
+      translationProviders: [],
+    });
     expect(summary).toMatchObject({ done: 1, cached: 0, notFound: 0, failed: 0, skipped: 0 });
     expect(provider.lookup).toHaveBeenCalledTimes(1);
 
@@ -76,11 +88,15 @@ describe("enrichEntries", () => {
     const first = await createEntry(book.id, { headword: "apple" });
     const provider = fakeProvider("fake", () => ({ status: "found", senses: APPLE_SENSES }));
     // Delay between the two entries comes from the provider only on first run.
-    await enrichEntries([first], { providers: [provider], delayMs: 0 });
+    await enrichEntries([first], { providers: [provider], delayMs: 0, translationProviders: [] });
 
     const secondBook = await createWordbook("另一本");
     const second = await createEntry(secondBook.id, { headword: "Apple" });
-    const summary = await enrichEntries([second], { providers: [provider], delayMs: 0 });
+    const summary = await enrichEntries([second], {
+      providers: [provider],
+      delayMs: 0,
+      translationProviders: [],
+    });
 
     expect(summary.cached).toBe(1);
     expect(provider.lookup).toHaveBeenCalledTimes(1);
@@ -101,6 +117,7 @@ describe("enrichEntries", () => {
     const summary = await enrichEntries([missing, boomEntry], {
       providers: [provider],
       delayMs: 0,
+      translationProviders: [],
     });
     expect(summary).toMatchObject({ notFound: 1, failed: 1 });
 
@@ -118,7 +135,11 @@ describe("enrichEntries", () => {
     const first = fakeProvider("first", () => ({ status: "not-found" }));
     const second = fakeProvider("second", () => ({ status: "found", senses: APPLE_SENSES }));
 
-    const summary = await enrichEntries([entry], { providers: [first, second], delayMs: 0 });
+    const summary = await enrichEntries([entry], {
+      providers: [first, second],
+      delayMs: 0,
+      translationProviders: [],
+    });
     expect(summary.done).toBe(1);
     expect((await getEntry(entry.id))?.dictSource?.provider).toBe("second");
   });
@@ -131,7 +152,11 @@ describe("enrichEntries", () => {
     });
     const provider = fakeProvider("fake", () => ({ status: "found", senses: APPLE_SENSES }));
 
-    const summary = await enrichEntries([entry], { providers: [provider], delayMs: 0 });
+    const summary = await enrichEntries([entry], {
+      providers: [provider],
+      delayMs: 0,
+      translationProviders: [],
+    });
     expect(summary.skipped).toBe(1);
     expect(provider.lookup).not.toHaveBeenCalled();
     expect((await getEntry(entry.id))?.senses[0]?.definitions).toEqual(["苹果"]);
@@ -145,7 +170,11 @@ describe("enrichEntries", () => {
       const entry = await createEntry(book.id, { headword: "apple" });
       const provider = fakeProvider("fake", () => ({ status: "found", senses: APPLE_SENSES }));
 
-      const summary = await enrichEntries([entry], { providers: [provider], delayMs: 0 });
+      const summary = await enrichEntries([entry], {
+        providers: [provider],
+        delayMs: 0,
+        translationProviders: [],
+      });
       expect(summary).toMatchObject({ done: 0, skipped: 1 });
       expect(provider.lookup).not.toHaveBeenCalled();
       expect((await getEntry(entry.id))?.enrichStatus).toBe("pending");
@@ -165,7 +194,12 @@ describe("enrichEntries", () => {
     const provider = fakeProvider("fake", () => ({ status: "found", senses: APPLE_SENSES }));
     const onProgress = vi.fn();
 
-    await enrichEntries([a, b], { providers: [provider], delayMs: 0, onProgress });
+    await enrichEntries([a, b], {
+      providers: [provider],
+      delayMs: 0,
+      translationProviders: [],
+      onProgress,
+    });
     expect(onProgress).toHaveBeenCalledTimes(2);
     expect(onProgress.mock.calls.at(-1)).toEqual([2, 2]);
   });
@@ -188,9 +222,130 @@ describe("enrichWordbook targeting", () => {
     expect(selectEnrichTargets(all, "retry-not-found").map((e) => e.headword)).toEqual(["ghost"]);
 
     const provider = fakeProvider("fake", () => ({ status: "found", senses: APPLE_SENSES }));
-    const summary = await enrichWordbook(book.id, "pending", { providers: [provider], delayMs: 0 });
+    const summary = await enrichWordbook(book.id, "pending", {
+      providers: [provider],
+      delayMs: 0,
+      translationProviders: [],
+    });
     expect(summary.done).toBe(1);
     expect(provider.lookup).toHaveBeenCalledTimes(1);
     expect(provider.lookup.mock.calls[0]?.[0]).toBe("pending");
+  });
+});
+
+describe("Chinese definition completion", () => {
+  function fakeTranslator(
+    handler: (text: string) => string | null,
+  ): TranslationProvider & { translate: ReturnType<typeof vi.fn> } {
+    return {
+      id: "fake-zh",
+      label: "fake-zh",
+      translate: vi.fn(async (text: string) => handler(text)),
+    };
+  }
+
+  it("enrichment fills Chinese definitions together with English senses", async () => {
+    const book = await createWordbook("中文补全本");
+    const entry = await createEntry(book.id, { headword: "apple" });
+    const provider = fakeProvider("fake", () => ({ status: "found", senses: APPLE_SENSES }));
+    const translator = fakeTranslator((text) => `中文:${text}`);
+
+    const summary = await enrichEntries([entry], {
+      providers: [provider],
+      translationProviders: [translator],
+      delayMs: 0,
+    });
+    expect(summary.done).toBe(1);
+
+    const updated = await getEntry(entry.id);
+    expect(updated?.senses[0]?.definitionsZh).toEqual(["中文:A sweet fruit."]);
+    const cache = await getRecord("dictCache", "apple");
+    expect(cache?.payload).toMatchObject({ senses: [{ definitionsZh: ["中文:A sweet fruit."] }] });
+  });
+
+  it("translateEntries fills only missing lines and keeps existing translations", async () => {
+    const book = await createWordbook("中文补全本");
+    const entry = await createEntry(book.id, {
+      headword: "apple",
+      senses: [
+        {
+          partOfSpeech: "noun",
+          phonetic: "/ˈæp.əl/",
+          definitions: ["A sweet fruit.", "The tree."],
+          definitionsZh: ["已有翻译"],
+          examples: [],
+        },
+      ],
+    });
+    const translator = fakeTranslator((text) => `译:${text}`);
+
+    const summary = await translateEntries([entry], {
+      translationProviders: [translator],
+      delayMs: 0,
+    });
+    expect(summary).toMatchObject({ translatedEntries: 1, translatedLines: 1, failedLines: 0 });
+    expect(translator.translate).toHaveBeenCalledTimes(1);
+    expect(translator.translate).toHaveBeenCalledWith("The tree.", expect.anything());
+
+    const updated = await getEntry(entry.id);
+    expect(updated?.senses[0]?.definitionsZh).toEqual(["已有翻译", "译:The tree."]);
+  });
+
+  it("selectTranslationTargets picks entries with missing Chinese definitions", async () => {
+    const book = await createWordbook("中文补全本");
+    const missing = await createEntry(book.id, {
+      headword: "apple",
+      senses: [{ partOfSpeech: "n.", phonetic: "", definitions: ["A fruit."], examples: [] }],
+    });
+    const complete = await createEntry(book.id, {
+      headword: "banana",
+      senses: [
+        {
+          partOfSpeech: "n.",
+          phonetic: "",
+          definitions: ["A banana."],
+          definitionsZh: ["香蕉"],
+          examples: [],
+        },
+      ],
+    });
+    const bare = await createEntry(book.id, { headword: "cherry" });
+
+    expect(selectTranslationTargets([missing, complete, bare]).map((e) => e.id)).toEqual([
+      missing.id,
+    ]);
+  });
+
+  it("counts failed lines when every translation provider fails", async () => {
+    const book = await createWordbook("中文补全本");
+    const entry = await createEntry(book.id, {
+      headword: "apple",
+      senses: [{ partOfSpeech: "n.", phonetic: "", definitions: ["A fruit."], examples: [] }],
+    });
+    const translator = fakeTranslator(() => null);
+
+    const summary = await translateEntries([entry], {
+      translationProviders: [translator],
+      delayMs: 0,
+    });
+    expect(summary).toMatchObject({ translatedEntries: 0, translatedLines: 0, failedLines: 1 });
+    expect((await getEntry(entry.id))?.senses[0]?.definitionsZh ?? []).toEqual([]);
+  });
+
+  it("falls back to the next translation provider", async () => {
+    const book = await createWordbook("中文补全本");
+    const entry = await createEntry(book.id, {
+      headword: "apple",
+      senses: [{ partOfSpeech: "n.", phonetic: "", definitions: ["A fruit."], examples: [] }],
+    });
+    const failing = fakeTranslator(() => null);
+    const working = fakeTranslator(() => "苹果");
+
+    const summary = await translateEntries([entry], {
+      translationProviders: [failing, working],
+      delayMs: 0,
+    });
+    expect(summary.translatedLines).toBe(1);
+    expect((await getEntry(entry.id))?.senses[0]?.definitionsZh).toEqual(["苹果"]);
   });
 });

@@ -157,6 +157,53 @@ function runUpgrade(
     });
   }
 
+  if (oldVersion < 5 && targetVersion >= 5) {
+    // v5: Sense gains definitionsZh (Chinese definitions); backfill [] on
+    // stored entries and on senses cached in dictCache payloads.
+    const backfillSenses = (value: Record<string, unknown>) => {
+      if (Array.isArray(value.senses)) {
+        for (const sense of value.senses as Array<Record<string, unknown>>) {
+          if (!Array.isArray(sense.definitionsZh)) {
+            sense.definitionsZh = [];
+          }
+        }
+      }
+    };
+    steps.push((done) => {
+      const store = transaction.objectStore("entries");
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) {
+          // Entries done: continue with the dictCache store.
+          const cacheStore = transaction.objectStore("dictCache");
+          const cacheRequest = cacheStore.openCursor();
+          cacheRequest.onsuccess = () => {
+            const cacheCursor = cacheRequest.result;
+            if (!cacheCursor) {
+              done();
+              return;
+            }
+            const value = cacheCursor.value as Record<string, unknown>;
+            const payload = value.payload as Record<string, unknown> | undefined;
+            if (payload && Array.isArray(payload.senses)) {
+              backfillSenses(payload);
+              cacheCursor.update(value);
+            }
+            cacheCursor.continue();
+          };
+          cacheRequest.onerror = () => done();
+          return;
+        }
+        const value = cursor.value as Record<string, unknown>;
+        backfillSenses(value);
+        cursor.update(value);
+        cursor.continue();
+      };
+      request.onerror = () => done();
+    });
+  }
+
   const runNext = (index: number): void => {
     if (index < steps.length) {
       (steps[index] as UpgradeStep)(() => runNext(index + 1));

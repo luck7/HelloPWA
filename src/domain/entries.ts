@@ -67,6 +67,35 @@ export function isEnrichable(entry: Pick<WordEntry, "senses" | "enrichStatus">):
   return entry.senses.length === 0 && entry.enrichStatus !== "done";
 }
 
+/** Chinese definitions of a sense, normalized to an array. */
+export function senseDefinitionsZh(sense: Sense): readonly string[] {
+  return sense.definitionsZh ?? [];
+}
+
+/** All Chinese definitions flattened across senses (display). */
+export function flattenDefinitionsZh(entry: Pick<WordEntry, "senses">): string[] {
+  return entry.senses.flatMap((sense) => senseDefinitionsZh(sense).filter(Boolean));
+}
+
+/** How many English definitions still lack a Chinese translation. */
+export function missingZhCount(entry: Pick<WordEntry, "senses">): number {
+  let missing = 0;
+  for (const sense of entry.senses) {
+    const zh = senseDefinitionsZh(sense);
+    sense.definitions.forEach((_, index) => {
+      if (!zh[index]?.trim()) {
+        missing += 1;
+      }
+    });
+  }
+  return missing;
+}
+
+/** Whether the entry has English definitions that still need Chinese ones. */
+export function needsTranslation(entry: Pick<WordEntry, "senses">): boolean {
+  return missingZhCount(entry) > 0;
+}
+
 /** Trim sense fields and drop senses that carry no information at all. */
 export function cleanSenses(senses: readonly Sense[] | undefined): Sense[] {
   if (!senses) {
@@ -77,11 +106,20 @@ export function cleanSenses(senses: readonly Sense[] | undefined): Sense[] {
     const partOfSpeech = sense.partOfSpeech.trim();
     const phonetic = sense.phonetic.trim();
     const definitions = sense.definitions.map((line) => line.trim()).filter(Boolean);
+    const definitionsZh = senseDefinitionsZh(sense)
+      .map((line) => line.trim())
+      .filter(Boolean);
     const examples = sense.examples.map((line) => line.trim()).filter(Boolean);
-    if (!partOfSpeech && !phonetic && definitions.length === 0 && examples.length === 0) {
+    if (
+      !partOfSpeech &&
+      !phonetic &&
+      definitions.length === 0 &&
+      definitionsZh.length === 0 &&
+      examples.length === 0
+    ) {
       continue;
     }
-    cleaned.push({ partOfSpeech, phonetic, definitions, examples });
+    cleaned.push({ partOfSpeech, phonetic, definitions, definitionsZh, examples });
   }
   return cleaned;
 }

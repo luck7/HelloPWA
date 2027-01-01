@@ -13,14 +13,24 @@ import type { Mastery, Sense, Wordbook, WordEntry } from "../db/schema";
 import {
   entryMatchesQuery,
   flattenDefinitions,
+  flattenDefinitionsZh,
   isEnrichable,
+  missingZhCount,
+  needsTranslation,
   primaryPhonetic,
+  senseDefinitionsZh,
   sortEntries,
   splitLines,
   type EntrySortMode,
 } from "../domain/entries";
 import { normalizeHeadword } from "../domain/text";
-import { enrichEntries, selectEnrichTargets, type EnrichMode } from "../services/enrichment";
+import {
+  enrichEntries,
+  selectEnrichTargets,
+  selectTranslationTargets,
+  translateEntries,
+  type EnrichMode,
+} from "../services/enrichment";
 import { showToast } from "../ui/toast";
 import { initImportPanel } from "./importPanel";
 
@@ -108,6 +118,7 @@ export async function initWordbooksPanel(): Promise<void> {
   const sensesContainer = getElement<HTMLElement>("#entry-senses");
   const noteInput = getElement<HTMLTextAreaElement>("#entry-note");
   const enrichBtn = getElement<HTMLButtonElement>("#enrich-btn");
+  const translateBtn = getElement<HTMLButtonElement>("#translate-btn");
   const retryNotfoundBtn = getElement<HTMLButtonElement>("#retry-notfound-btn");
   const enrichStatusText = getElement<HTMLElement>("#enrich-status");
 
@@ -331,11 +342,22 @@ export async function initWordbooksPanel(): Promise<void> {
     main.append(head);
 
     const allDefinitions = flattenDefinitions(entry);
-    const defsText =
-      allDefinitions.length > 0
-        ? allDefinitions.slice(0, 3).join("；") + (allDefinitions.length > 3 ? " …" : "")
-        : "暂无释义";
-    main.append(createElement("p", "entry-defs", defsText));
+    const zhDefinitions = flattenDefinitionsZh(entry);
+    if (zhDefinitions.length > 0) {
+      const zhText = zhDefinitions.slice(0, 3).join("；") + (zhDefinitions.length > 3 ? " …" : "");
+      main.append(createElement("p", "entry-defs", zhText));
+      if (allDefinitions.length > 0) {
+        const enText =
+          allDefinitions.slice(0, 2).join("；") + (allDefinitions.length > 2 ? " …" : "");
+        main.append(createElement("p", "entry-defs-en", enText));
+      }
+    } else {
+      const defsText =
+        allDefinitions.length > 0
+          ? allDefinitions.slice(0, 3).join("；") + (allDefinitions.length > 3 ? " …" : "")
+          : "暂无释义";
+      main.append(createElement("p", "entry-defs", defsText));
+    }
     if (entry.note) {
       main.append(createElement("p", "entry-note", `笔记：${entry.note}`));
     }
@@ -345,6 +367,10 @@ export async function initWordbooksPanel(): Promise<void> {
       const enrichBadge = createElement("span", "enrich-badge", ENRICH_LABEL[entry.enrichStatus]);
       enrichBadge.dataset.status = entry.enrichStatus;
       row.append(enrichBadge);
+    } else if (needsTranslation(entry)) {
+      const zhBadge = createElement("span", "enrich-badge", "缺中文释义");
+      zhBadge.dataset.status = "zh-pending";
+      row.append(zhBadge);
     }
 
     const badge = createElement("span", "mastery-badge", MASTERY_LABEL[entry.mastery]);
@@ -355,6 +381,14 @@ export async function initWordbooksPanel(): Promise<void> {
     if (isEnrichable(entry)) {
       actions.append(
         makeButton("补全", "button button-primary button-sm", () => void enrichSingleEntry(entry)),
+      );
+    } else if (needsTranslation(entry)) {
+      actions.append(
+        makeButton(
+          "补全中文",
+          "button button-primary button-sm",
+          () => void translateSingleEntry(entry),
+        ),
       );
     }
     actions.append(
@@ -379,20 +413,32 @@ export async function initWordbooksPanel(): Promise<void> {
   }
 
   let enriching = false;
+  let translating = false;
 
   function renderEnrichBar(): void {
     const pendingTargets = selectEnrichTargets(entriesCache, "pending");
     const notFoundTargets = selectEnrichTargets(entriesCache, "retry-not-found");
     enrichBtn.textContent =
       pendingTargets.length > 0 ? `联网补全（${pendingTargets.length}）` : "联网补全词条";
-    enrichBtn.disabled = enriching || pendingTargets.length === 0;
+    enrichBtn.disabled = enriching || translating || pendingTargets.length === 0;
     retryNotfoundBtn.hidden = notFoundTargets.length === 0;
     retryNotfoundBtn.textContent = `重新查询未找到（${notFoundTargets.length}）`;
-    retryNotfoundBtn.disabled = enriching;
-    if (!enriching) {
+    retryNotfoundBtn.disabled = enriching || translating;
+    const translationTargets = selectTranslationTargets(entriesCache);
+    const missingLines = translationTargets.reduce((sum, entry) => sum + missingZhCount(entry), 0);
+    translateBtn.textContent =
+      translationTargets.length > 0
+        ? `补全中文释义（${translationTargets.length} 个词条 · ${missingLines} 条）`
+        : "补全中文释义";
+    translateBtn.disabled = translating || enriching || translationTargets.length === 0;
+    if (!enriching && !translating) {
       if (!navigator.onLine) {
         enrichStatusText.textContent = "当前离线，联网后可补全词条信息";
-      } else if (pendingTargets.length === 0 && notFoundTargets.length === 0) {
+      } else if (
+        pendingTargets.length === 0 &&
+        notFoundTargets.length === 0 &&
+        selectTranslationTargets(entriesCache).length === 0
+      ) {
         enrichStatusText.textContent = entriesCache.length > 0 ? "词条信息已完整" : "";
       } else {
         enrichStatusText.textContent = "";
@@ -565,6 +611,71 @@ export async function initWordbooksPanel(): Promise<void> {
     await refresh();
   }
 
+  async function runTranslation(): Promise<void> {
+    if (translating || enriching) {
+      return;
+    }
+    if (!navigator.onLine) {
+      showToast("当前离线，联网后可补全中文释义");
+      return;
+    }
+    const targets = selectTranslationTargets(entriesCache);
+    if (targets.length === 0) {
+      showToast("没有缺中文释义的词条");
+      return;
+    }
+    translating = true;
+    renderEnrichBar();
+    enrichStatusText.textContent = `正在补全中文释义 0/${targets.length}…`;
+    try {
+      const summary = await translateEntries(targets, {
+        onProgress: (processedCount, totalCount) => {
+          enrichStatusText.textContent = `正在补全中文释义 ${processedCount}/${totalCount}…`;
+        },
+      });
+      const message = `中文释义补全完成：翻译 ${summary.translatedLines} 条（${summary.translatedEntries} 个词条）${
+        summary.failedLines > 0 ? `，失败 ${summary.failedLines} 条可稍后重试` : ""
+      }`;
+      enrichStatusText.textContent = message;
+      showToast(message);
+    } catch (error) {
+      console.error("Translation failed", error);
+      enrichStatusText.textContent = "中文释义补全失败，请稍后重试";
+      showToast("中文释义补全失败，请稍后重试");
+    } finally {
+      translating = false;
+      await refresh();
+    }
+  }
+
+  async function translateSingleEntry(entry: WordEntry): Promise<void> {
+    if (translating || enriching) {
+      return;
+    }
+    if (!navigator.onLine) {
+      showToast("当前离线，联网后可补全中文释义");
+      return;
+    }
+    translating = true;
+    renderEnrichBar();
+    enrichStatusText.textContent = `正在补全「${entry.headword}」的中文释义…`;
+    try {
+      const summary = await translateEntries([entry]);
+      const message =
+        summary.translatedLines > 0
+          ? `「${entry.headword}」中文释义已补全（${summary.translatedLines} 条）`
+          : `「${entry.headword}」中文释义翻译失败，请稍后重试`;
+      enrichStatusText.textContent = message;
+      showToast(message);
+    } catch (error) {
+      console.error("Translation failed", error);
+      showToast(`「${entry.headword}」中文释义补全失败，请稍后重试`);
+    } finally {
+      translating = false;
+      await refresh();
+    }
+  }
+
   /* ----------------------------- Entry actions ----------------------------- */
 
   let senseFieldCounter = 0;
@@ -620,6 +731,16 @@ export async function initWordbooksPanel(): Promise<void> {
     );
     senseField(
       block,
+      "中文释义（每行一条，与英文释义按行对应）",
+      "textarea",
+      senseDefinitionsZh(
+        sense ?? { partOfSpeech: "", phonetic: "", definitions: [], examples: [] },
+      ).join("\n"),
+      "sense-definitions-zh",
+      "例如：起飞；离开",
+    );
+    senseField(
+      block,
       "例句（每行一条）",
       "textarea",
       sense?.examples.join("\n") ?? "",
@@ -646,6 +767,7 @@ export async function initWordbooksPanel(): Promise<void> {
         partOfSpeech: read(".sense-pos"),
         phonetic: read(".sense-phonetic"),
         definitions: splitLines(read(".sense-definitions")),
+        definitionsZh: splitLines(read(".sense-definitions-zh")),
         examples: splitLines(read(".sense-examples")),
       });
     }
@@ -729,6 +851,7 @@ export async function initWordbooksPanel(): Promise<void> {
     openEntryDialog(null),
   );
   enrichBtn.addEventListener("click", () => void runEnrichment("pending"));
+  translateBtn.addEventListener("click", () => void runTranslation());
   retryNotfoundBtn.addEventListener("click", () => void runEnrichment("retry-not-found"));
   window.addEventListener("online", renderEnrichBar);
   window.addEventListener("offline", renderEnrichBar);

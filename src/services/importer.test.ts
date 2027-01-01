@@ -113,7 +113,13 @@ describe("executeImport", () => {
     const updated = await getEntry(existing.id);
     expect(updated?.headword).toBe("Apple");
     expect(updated?.senses).toEqual([
-      { partOfSpeech: "n.", phonetic: "/ˈæpl/", definitions: ["苹果"], examples: [] },
+      {
+        partOfSpeech: "n.",
+        phonetic: "/ˈæpl/",
+        definitions: ["苹果"],
+        definitionsZh: [],
+        examples: [],
+      },
     ]);
     expect(await getAllByIndex("entries", "by-wordbookId", book.id)).toHaveLength(2);
   });

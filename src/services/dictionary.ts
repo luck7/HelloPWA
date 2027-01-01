@@ -70,6 +70,7 @@ export function parseFreeDictionaryResponse(payload: unknown): {
       partOfSpeech: meaning.partOfSpeech?.trim() ?? "",
       phonetic: senses.length === 0 ? wordPhonetic : "",
       definitions,
+      definitionsZh: [],
       examples,
     });
   }

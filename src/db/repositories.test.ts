@@ -110,6 +110,7 @@ describe("entry CRUD", () => {
         partOfSpeech: "短语动词",
         phonetic: "/teɪk ɒf/",
         definitions: ["起飞"],
+        definitionsZh: [],
         examples: ["The plane took off."],
       },
     ]);

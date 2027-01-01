@@ -273,4 +273,82 @@ describe("schema upgrade", () => {
     await closeVocabDatabase({ name, version: 4 });
     await deleteVocabDatabase(name);
   });
+
+  it("backfills definitionsZh at v5 on entries and cached senses", async () => {
+    const name = "easy-vocab-zh-test";
+
+    const dbV4 = await openVocabDatabase({ name, version: 4 });
+    await new Promise<void>((resolve, reject) => {
+      const entriesTx = dbV4.transaction("entries", "readwrite");
+      entriesTx.objectStore("entries").put({
+        id: "entry-1",
+        wordbookId: "book-1",
+        headword: "apple",
+        normalizedHeadword: "apple",
+        senses: [
+          { partOfSpeech: "n.", phonetic: "/ˈæpl/", definitions: ["A fruit."], examples: [] },
+        ],
+        enrichStatus: "done",
+        dictSource: null,
+        note: "",
+        mastery: "new",
+        favorite: false,
+        source: "manual",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const cacheTx = dbV4.transaction("dictCache", "readwrite");
+      cacheTx.objectStore("dictCache").put({
+        key: "apple",
+        headword: "apple",
+        payload: {
+          provider: "fake",
+          senses: [
+            { partOfSpeech: "n.", phonetic: "/ˈæpl/", definitions: ["A fruit."], examples: [] },
+          ],
+        },
+        fetchedAt: 5,
+      });
+      entriesTx.oncomplete = () => {
+        cacheTx.oncomplete = () => resolve();
+        cacheTx.onerror = () => reject(cacheTx.error);
+      };
+      entriesTx.onerror = () => reject(entriesTx.error);
+    });
+    await closeVocabDatabase({ name, version: 4 });
+
+    const dbV5 = await openVocabDatabase({ name, version: 5 });
+    const readEntry = () =>
+      new Promise<Record<string, unknown>>((resolve, reject) => {
+        const request = dbV5
+          .transaction("entries", "readonly")
+          .objectStore("entries")
+          .get("entry-1");
+        request.onsuccess = () => resolve(request.result as Record<string, unknown>);
+        request.onerror = () => reject(request.error);
+      });
+    const entry = await readEntry();
+    expect(entry.senses).toEqual([
+      {
+        partOfSpeech: "n.",
+        phonetic: "/ˈæpl/",
+        definitions: ["A fruit."],
+        definitionsZh: [],
+        examples: [],
+      },
+    ]);
+
+    const cache = (await new Promise<unknown>((resolve, reject) => {
+      const request = dbV5
+        .transaction("dictCache", "readonly")
+        .objectStore("dictCache")
+        .get("apple");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    })) as { payload: { senses: Array<Record<string, unknown>> } };
+    expect(cache.payload.senses[0]?.definitionsZh).toEqual([]);
+
+    await closeVocabDatabase({ name, version: 5 });
+    await deleteVocabDatabase(name);
+  });
 });

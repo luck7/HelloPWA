@@ -6,7 +6,7 @@
  * instead of wiping existing stores, so user data survives upgrades.
  */
 export const DB_NAME = "easy-vocab";
-export const DB_VERSION = 4;
+export const DB_VERSION = 5;
 
 export const STORE_NAMES = ["wordbooks", "entries", "importJobs", "dictCache"] as const;
 
@@ -28,6 +28,8 @@ export interface Sense {
   partOfSpeech: string;
   phonetic: string;
   definitions: string[];
+  /** 中文释义，与 definitions 按下标对应；缺省（undefined）视为尚未补全。 */
+  definitionsZh?: string[];
   examples: string[];
 }
 
