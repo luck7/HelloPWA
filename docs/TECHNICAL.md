@@ -10,7 +10,7 @@
 | 测试     | Vitest                    | 运行轻量单元测试                   |
 | 代码质量 | ESLint + Prettier         | 统一静态检查和代码格式             |
 
-当前项目不引入 React、Vue 等框架，便于理解 PWA 本身的入口、Manifest 和 Service Worker 流程。后续需要复杂状态管理或路由时，可以再引入对应框架。
+当前项目不引入 React、Vue 等框架，使用原生 TypeScript 模块实现 hash 路由、页面渲染与 IndexedDB 数据层，便于理解 PWA 本身的入口、Manifest 和 Service Worker 流程。功能演进规划见 [ROADMAP.md](ROADMAP.md)。
 
 ## 2. 请求与构建流程
 
@@ -18,8 +18,11 @@
 index.html
     │
     ├── /src/main.ts        应用逻辑入口
-    │       ├── ./style.css
-    │       ├── ./utils/network.ts
+    │       ├── ./style.css                 响应式应用外壳样式
+    │       ├── ./app/                      hash 路由、页面与通用 UI
+    │       ├── ./domain/                   实体类型与演示数据生成器
+    │       ├── ./storage/                  IndexedDB 封装与各实体仓储
+    │       ├── ./utils/network.ts          网络状态工具
     │       └── virtual:pwa-register
     │
     └── /public/*           静态资源原样复制到构建目录
@@ -57,6 +60,10 @@ Workbox 在构建时生成预缓存清单（precache manifest），将 HTML、JS
 npm run build
 npm run preview
 ```
+
+### 业务数据持久化（IndexedDB）
+
+业务数据存储在独立的 `orbithub-db`（Schema v1）中，包含 `satellites`、`stations`、`devices`、`overpasses`、`tasks`、`templates`、`activityLogs` 和 `settings` 八个 object store。首次启动在空库时写入一组自洽的演示数据，之后启动不会覆盖用户数据。业务数据与 Service Worker 静态资源缓存完全隔离，后续的历史清理不会破坏离线打开能力。Schema 升级在 `src/storage/db.ts` 的 `upgradeSchema` 中按版本号追加迁移步骤。
 
 首次成功加载后，应用才算完成基础离线缓存。offline 指示器基于 `navigator.onLine`，它只能反映浏览器感知到的网络状态，不能保证网络一定可用。
 
